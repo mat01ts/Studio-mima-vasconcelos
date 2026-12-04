@@ -168,7 +168,10 @@ begin
     'pros', coalesce((
       select jsonb_agg(jsonb_build_object(
         'id', r.id, 'name', r.data ->> 'name', 'role', r.data ->> 'role', 'color', r.data ->> 'color',
-        'hours', r.data -> 'hours', 'breakStart', r.data ->> 'breakStart', 'breakEnd', r.data ->> 'breakEnd',
+        'hours', r.data -> 'hours', 'breaks', coalesce(r.data -> 'breaks',
+          case when r.data ->> 'breakStart' > '' and r.data ->> 'breakEnd' > ''
+            then jsonb_build_array(jsonb_build_object('start', r.data ->> 'breakStart', 'end', r.data ->> 'breakEnd'))
+            else '[]'::jsonb end),
         'services', coalesce(r.data -> 'services', '[]'::jsonb), 'off', coalesce(r.data -> 'off', '[]'::jsonb)
       ) order by coalesce((r.data ->> 'sort')::numeric, 0), r.data ->> 'name')
       from public.records r

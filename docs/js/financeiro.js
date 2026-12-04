@@ -39,10 +39,6 @@ M.newComanda = function (o) {
 };
 M.comandaFromAppt = function (a) {
   var items = (a.items || []).map(function (i) { return { id: db.uid(), type: 'servico', refId: i.serviceId, name: i.name, qty: 1, price: i.price, proId: a.proId }; });
-  if (a.priceOverride != null && items.length) {
-    var sum = M.sum(items, function (i) { return i.price; }), left = a.priceOverride;
-    items.forEach(function (i, k) { if (k === items.length - 1) i.price = Math.round(left * 100) / 100; else { i.price = sum ? Math.round(a.priceOverride * i.price / sum * 100) / 100 : 0; left -= i.price; } });
-  }
   items.forEach(function (i) { i.commission = M.commissionFor(i.proId, i); });
   // usa sessão de pacote automaticamente quando a cliente tem saldo
   items.forEach(function (i) { var cp = pkgWithBalance(a.clientId, i.refId); if (cp) { i.pkgUse = cp.id; i.fullPrice = i.price; i.price = 0; } });

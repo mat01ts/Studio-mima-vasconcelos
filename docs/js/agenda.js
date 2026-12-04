@@ -108,7 +108,7 @@ function vDay() {
       var a0 = M.tmin(hrs[0]), a1 = M.tmin(hrs[1]);
       if (a0 > r0) off += '<div class="g-off" style="top:0;height:' + ((a0 - r0) * PPM) + 'px"></div>';
       if (a1 < r1) off += '<div class="g-off" style="top:' + ((a1 - r0) * PPM) + 'px;height:' + ((r1 - a1) * PPM) + 'px"></div>';
-      if (p.breakStart && p.breakEnd) off += '<div class="g-off" style="top:' + ((M.tmin(p.breakStart) - r0) * PPM) + 'px;height:' + ((M.tmin(p.breakEnd) - M.tmin(p.breakStart)) * PPM) + 'px"></div>';
+      M.proBreaks(p).forEach(function (b) { off += '<div class="g-off" style="top:' + ((M.tmin(b.start) - r0) * PPM) + 'px;height:' + ((M.tmin(b.end) - M.tmin(b.start)) * PPM) + 'px"></div>'; });
     }
     var evs = layout(all.filter(function (a) { return a.proId === p.id; })).map(function (x) { return evHtml(x, r0); }).join('');
     return '<div class="g-col" data-a="ag-slot" data-pro="' + esc(p.id) + '" data-r0="' + r0 + '" style="height:' + H + 'px">' + lines + off + evs + nowLine + '</div>';
@@ -264,11 +264,21 @@ function apptBody(a) {
     proPick +
     '<div class="field"><label>Serviços</label><div id="ap-svcs">' + (svcs.length ? M.f.pick('svc', M.svcOpts(svcs), chosen, true) : '<p class="hint">Nenhum serviço cadastrado. <a href="#/servicos">Cadastrar serviços</a></p>') + '</div>' +
     (custom.length ? '<p class="hint">Também: ' + esc(custom.map(function (i) { return i.name; }).join(', ')) + '</p>' : '') + '</div>' +
-    when + '<div class="f2">' + M.f.money('Valor', 'price', a.priceOverride != null ? a.priceOverride : M.apptPrice(a), 'data-i="ap-price"') + M.f.select('Situação', 'status', [{ v: 'agendado', l: 'Agendado' }, { v: 'confirmado', l: 'Confirmado' }, { v: 'concluido', l: 'Concluído' }, { v: 'faltou', l: 'Faltou' }, { v: 'cancelado', l: 'Cancelado' }], a.status || 'agendado') + '</div>' +
+    when + '<div class="field"><label>Valor por serviço</label><div id="ap-prices">' + priceRowsInitial(a) + '</div></div>' +
+    M.f.select('Situação', 'status', [{ v: 'agendado', l: 'Agendado' }, { v: 'confirmado', l: 'Confirmado' }, { v: 'concluido', l: 'Concluído' }, { v: 'faltou', l: 'Faltou' }, { v: 'cancelado', l: 'Cancelado' }], a.status || 'agendado') +
     rep + M.f.area('Observações', 'notes', a.notes || '', 'rows="2" placeholder="Ex.: trazer foto de referência"') + '</form>';
 }
 function allVals() { return M.svcOpts(M.services(true)).map(function (o) { return o.v; }); }
 function extraItems(a) { var vals = allVals(); return (a.items || []).filter(function (i) { return !i.serviceId || vals.indexOf(M.itemVal(i)) < 0; }); }
+function priceKey(i) { return i.serviceId ? M.itemVal(i) : ('x:' + (i.name || '')); }
+function priceRow(key, name, price) {
+  return '<div class="kv pr-row"><span class="ell">' + esc(name) + '</span><div class="money sm"><input class="input ip-price" type="text" inputmode="decimal" placeholder="0,00" data-k="' + esc(key) + '" value="' + esc(M.mval(price)) + '"></div></div>';
+}
+function priceRowsInitial(a) {
+  var items = a.items || [];
+  var rows = items.map(function (i) { return priceRow(priceKey(i), i.name, i.price); }).join('');
+  return rows + '<div class="kv total"><span>Total</span><b>' + M.brl(M.sum(items, function (i) { return i.price; })) + '</b></div>';
+}
 function clientPickHtml(c, a) {
   if (c) return '<div class="banner" style="margin:0">' + M.ava(c.name, '', 'sm') + '<span class="grow"><b>' + esc(c.name) + '</b><small>' + esc(M.fphone(c.phone) || 'sem telefone') + '</small></span><button type="button" class="btn sm soft" data-a="ap-cclear">Trocar</button></div>';
   if (a && a.clientName && !a.clientId) return '<div class="banner" style="margin:0">' + M.ava(a.clientName, '', 'sm') + '<span class="grow"><b>' + esc(a.clientName) + '</b><small>Sem cadastro</small></span><button type="button" class="btn sm soft" data-a="ap-cclear">Trocar</button></div>';
@@ -293,19 +303,40 @@ M.act['ap-cpick'] = function (el, e, s) {
   f.clientId.value = c.id; s.find('#ap-client').innerHTML = clientPickHtml(c);
 };
 M.act['ap-cclear'] = function (el, e, s) { var f = s.find('#apf'); f.clientId.value = ''; s.data.appt.clientName = ''; s.find('#ap-client').innerHTML = clientPickHtml(null); };
+function renderPrices(s, ids, extra) {
+  var box = s.find('#ap-prices'); if (!box) return;
+  var prices = s.data.prices || (s.data.prices = {});
+  var rows = ids.map(function (id) {
+    var v = M.svcPick(id); if (!v) return ''; var k = M.itemVal(v), val = prices[k] != null ? prices[k] : v.price;
+    return priceRow(k, v.name, val);
+  }).concat(extra.map(function (i) {
+    var k = priceKey(i), val = prices[k] != null ? prices[k] : i.price;
+    return priceRow(k, i.name, val);
+  })).join('');
+  var total = M.sum(ids, function (id) { var v = M.svcPick(id); if (!v) return 0; var k = M.itemVal(v); return prices[k] != null ? prices[k] : v.price; }) +
+    M.sum(extra, function (i) { var k = priceKey(i); return prices[k] != null ? prices[k] : i.price; });
+  box.innerHTML = rows + '<div class="kv total"><span>Total</span><b>' + M.brl(total) + '</b></div>';
+}
 function recalc(s, fromSvc) {
   var f = s.find('#apf'); if (!f || f.type.value === 'bloqueio') return;
   var ids = M.$$('[name=svc]:checked', f).map(function (x) { return x.value; });
-  var d = M.sum(ids, function (id) { var v = M.svcPick(id); return v ? v.dur : 0; }) || 0;
-  var p = M.sum(ids, function (id) { var v = M.svcPick(id); return v ? v.price : 0; });
   var extra = extraItems(s.data.appt);
-  d += M.sum(extra, function (i) { return i.dur; }); p += M.sum(extra, function (i) { return i.price; });
+  var d = M.sum(ids, function (id) { var v = M.svcPick(id); return v ? v.dur : 0; }) || 0;
+  d += M.sum(extra, function (i) { return i.dur; });
   if (d && f.start.value && !s.data.endDirty) f.end.value = M.hhmm(M.tmin(f.start.value) + d);
-  if (fromSvc && !s.data.priceDirty) f.price.value = M.mval(p);
+  renderPrices(s, ids, extra);
 }
 M.changes['ap-calc'] = function (el, e, s) { recalc(s, false); };
 M.changes['ap-end'] = function (el, e, s) { s.data.endDirty = true; };
-M.inputs['ap-price'] = function (el, e, s) { s.data.priceDirty = true; };
+document.addEventListener('input', function (e) {
+  var el = e.target; if (!el.classList || !el.classList.contains('ip-price')) return;
+  var s = M.sheetOf(el); if (!s) return;
+  var prices = s.data.prices || (s.data.prices = {});
+  prices[el.dataset.k] = M.num(el.value);
+  var box = s.find('#ap-prices'); if (!box) return;
+  var total = M.sum(M.$$('.ip-price', box), function (x) { return M.num(x.value); });
+  var totEl = box.querySelector('.total b'); if (totEl) totEl.textContent = M.brl(total);
+});
 document.addEventListener('change', function (e) {
   var el = e.target, s = M.sheetOf(el); if (!s || !s.data.appt) return;
   if (el.name === 'svc') recalc(s, true);
@@ -323,7 +354,8 @@ function apptForm(a) {
   var s = M.sheet({ title: a.id ? (isB ? 'Editar bloqueio' : 'Editar agendamento') : 'Novo', cls: 'full',
     body: (a.id ? '' : '<div class="seg full" style="margin-bottom:16px"><button class="' + (!isB ? 'on' : '') + '" data-a="ap-type" data-v="cliente">Agendamento</button><button class="' + (isB ? 'on' : '') + '" data-a="ap-type" data-v="bloqueio">Bloquear horário</button></div>') + apptBody(a),
     foot: '<button class="btn line" data-a="sh-close">Cancelar</button><button class="btn pri" data-a="ap-submit">Salvar</button>' });
-  s.data.appt = a; s.data.endDirty = !!a.id; s.data.priceDirty = a.priceOverride != null;
+  s.data.appt = a; s.data.endDirty = !!a.id;
+  s.data.prices = {}; (a.items || []).forEach(function (i) { s.data.prices[priceKey(i)] = i.price; });
   if (a.allDay) { var f = s.find('#apf'); f.start.disabled = f.end.disabled = true; }
   if (!a.id && !isB) { var cr = s.find('#ap-cres'); if (cr) cr.innerHTML = cresHtml(''); }
   return s;
@@ -370,9 +402,10 @@ M.forms['ap-save'] = function (f, d, s) {
     if (cid) { var cl = M.client(cid); a.clientId = cid; a.clientName = cl.name; a.phone = cl.phone || ''; }
     var ids = d.svc || [];
     var keep = extraItems(base);
-    a.items = ids.map(function (id) { var v = M.svcPick(id), old = (base.items || []).filter(function (i) { return M.itemVal(i) === id; })[0]; if (old && s.data.priceDirty) v.price = old.price; return v; }).filter(Boolean).concat(keep);
+    var prices = s.data.prices || {};
+    a.items = ids.map(function (id) { var v = M.svcPick(id); if (!v) return null; var k = M.itemVal(v); if (prices[k] != null) v.price = prices[k]; return v; }).filter(Boolean)
+      .concat(keep.map(function (i) { var it = Object.assign({}, i), k = priceKey(it); if (prices[k] != null) it.price = prices[k]; return it; }));
     if (!a.items.length) return M.toast('Escolha pelo menos um serviço', true);
-    var sum = M.apptPrice(a); a.priceOverride = Math.abs((d.price || 0) - sum) > 0.009 ? d.price : null;
     a.status = d.status || 'agendado';
   }
   var proIds = d.proId === '_all' ? M.pros().map(function (p) { return p.id; }) : [d.proId];

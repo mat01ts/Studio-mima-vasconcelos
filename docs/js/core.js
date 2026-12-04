@@ -329,7 +329,7 @@ M.STPILL = { agendado: '', confirmado: 'ok', concluido: 'gold', faltou: 'bad', c
 M.apptTitle = function (a) { return a.type === 'bloqueio' ? (a.title || 'Bloqueio') : (a.clientName || 'Cliente'); };
 M.apptSvcs = function (a) { return (a.items || []).map(function (i) { return i.name; }).join(' + '); };
 M.apptPrice = function (a) { return M.sum(a.items || [], function (i) { return i.price; }); };
-M.apptValue = function (a) { return a.priceOverride != null ? a.priceOverride : M.apptPrice(a); };
+M.apptValue = M.apptPrice;
 M.isWorkday = function (proId, ds) {
   var c = M.cfg(); if ((c.closedDays || []).some(function (x) { return x.date === ds; })) return false;
   var p = M.pro(proId); if (p && (p.off || []).indexOf(ds) >= 0) return false;
@@ -341,6 +341,13 @@ M.hoursFor = function (proId, ds) {
   return h && h[0] && h[1] ? h : null;
 };
 M.closedName = function (ds) { var x = (M.cfg().closedDays || []).filter(function (c) { return c.date === ds; })[0]; return x ? (x.name || 'Fechado') : ''; };
+/* intervalos de atendimento (ex.: almoço, pausa) de uma profissional. aceita vários por dia. */
+M.proBreaks = function (p) {
+  if (!p) return [];
+  if (p.breaks && p.breaks.length) return p.breaks.filter(function (b) { return b && b.start && b.end && b.start < b.end; });
+  if (p.breakStart && p.breakEnd) return [{ start: p.breakStart, end: p.breakEnd }];
+  return [];
+};
 
 /* comandas: totais */
 M.cmdSubtotal = function (c) { return M.sum(c.items || [], function (i) { return (i.qty || 1) * (i.price || 0); }); };

@@ -9,7 +9,7 @@ Funciona direto no navegador e pode ser instalado na tela inicial do celular com
 | Área | Funções |
 |---|---|
 | **Pedidos de agendamento** | Pré-agendamentos feitos pelas clientes no catálogo: serviço e comprimento, dia e período de preferência, forma de pagamento e observações sobre o cabelo. Botão de WhatsApp com resposta pronta e botão **Agendar**, que cria a ficha da cliente e abre a agenda já preenchida, com o primeiro horário livre. |
-| **Agenda** | Visão diária por profissional, faixa da semana, chips Todas / Mima / Lorena, toque num horário livre para agendar. Calendário **Semanal / Mensal** com **Visão Contador** e **Visão Nomes**. Bloqueios de horário, repetição de agendamentos, aniversariantes, busca, lembretes de amanhã pelo WhatsApp e feriados nacionais calculados. |
+| **Agenda** | Visão diária por profissional, faixa da semana, chips Todas / Mima / Lorena, toque num horário livre para agendar. Calendário **Semanal / Mensal** com **Visão Contador** e **Visão Nomes**. Bloqueios de horário, repetição de agendamentos, aniversariantes, busca, lembretes de amanhã pelo WhatsApp e feriados nacionais calculados. No agendamento, o **valor de cada serviço escolhido pode ser ajustado individualmente** (preço final diferente do tabelado). |
 | **Cobranças** | Valores em aberto (fiado), pagamento parcial, cobrança pelo WhatsApp e histórico. |
 | **Comandas** | Abertas a partir do agendamento ou avulsas. Serviços, produtos (baixa no estoque), pacotes, desconto, várias formas de pagamento e taxa de cartão. Ao fechar, o que faltar vira cobrança. Recibo pelo WhatsApp. Reabrir desfaz tudo. |
 | **Msgs Pré-definidas** | Confirmação, lembrete, agradecimento, aniversário, cobrança, "saudade", link de agendamento e pós-química, com variáveis como {cliente}, {data}, {hora} e {servicos}. |
@@ -17,10 +17,10 @@ Funciona direto no navegador e pode ser instalado na tela inicial do celular com
 | **Serviços & Pacotes** | Catálogo do Studio já cadastrado (Progressiva ácida, Progressiva formol, Cristalização, Botox, Tratamento com vapor de ozônio, Moreno iluminado e Corte) com fotos, descrição e **preço por comprimento** (Curto, Médio, Longo, Super longo). O valor do comprimento escolhido vai para a agenda e a comanda. Foto e fotos de resultado podem ser trocadas pelo celular. Pacotes com sessões e validade. |
 | **Produtos & Estoque** | Revenda e uso profissional, estoque mínimo, entradas, saídas e ajustes. A entrada pode lançar a despesa automaticamente. |
 | **Despesas** | Por mês e categoria, pagas ou a pagar, repetição mensal e vales para profissionais. |
-| **Profissionais & Comissão** | Cor, horários próprios, intervalo, serviços que faz, % de comissão em serviços e em produtos. Extrato de comissão, saldo (gerado − pago − vales) e pagamento. |
+| **Profissionais & Comissão** | Cor, horários próprios, **intervalos de atendimento** (quantos precisar: almoço, pausas...), serviços que faz, % de comissão em serviços e em produtos. Extrato de comissão, saldo (gerado − pago − vales) e pagamento. |
 | **Sua Página & Link Online** | Link e QR Code do catálogo da cliente, mais o texto pronto da **mensagem automática do WhatsApp Business**, com o passo a passo para ativar. |
 | **Área da cliente** (`#agendar`) | Catálogo com fotos na paleta do estúdio, detalhe de cada serviço com resultados e preços por comprimento e pré-agendamento em 3 passos, sem cadastro. Ao terminar, a cliente manda o pedido no WhatsApp da Mima com um toque. Na **Minha área** ela acompanha o status (aguardando, em conversa, agendado) e salva o horário confirmado na agenda do celular. |
-| **Relatórios** | **Performance** (faturamento, atendimentos, ticket médio, ocupação, faltas, top serviços, profissionais e produtos), **Resumo Financeiro** (entradas − taxas − despesas = lucro, extrato e CSV) e **Melhores Clientes**. |
+| **Relatórios** | **Performance** (faturamento, atendimentos, ticket médio, ocupação, faltas, top serviços, profissionais e produtos), **Resumo Financeiro** (entradas − taxas − despesas = lucro, **previsão de receita pelos agendamentos futuros**, extrato e CSV) e **Melhores Clientes**. |
 | **Configurações** | Dados do salão, horários, dias fechados e feriados extras, formas de pagamento e taxas, anamnese, categorias, PIN, backup e restauração. |
 | **Suporte / Ajuda** | Perguntas frequentes. |
 

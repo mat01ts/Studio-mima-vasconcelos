@@ -41,7 +41,7 @@ M.route('performance', {
     var newC = db.list('client').filter(function (c) { return c.createdAt && c.createdAt.slice(0, 10) >= from && c.createdAt.slice(0, 10) <= to; }).length;
     // ocupação: minutos agendados / minutos disponíveis (até hoje)
     var lim = to < M.today() ? to : M.today(), avail = 0, booked = 0;
-    if (from <= lim) for (var d = from; d <= lim; d = M.addDays(d, 1)) M.pros().forEach(function (pr) { if (!M.isWorkday(pr.id, d)) return; var h = M.hoursFor(pr.id, d); avail += M.tmin(h[1]) - M.tmin(h[0]) - (pr.breakStart && pr.breakEnd ? M.tmin(pr.breakEnd) - M.tmin(pr.breakStart) : 0); });
+    if (from <= lim) for (var d = from; d <= lim; d = M.addDays(d, 1)) M.pros().forEach(function (pr) { if (!M.isWorkday(pr.id, d)) return; var h = M.hoursFor(pr.id, d); avail += M.tmin(h[1]) - M.tmin(h[0]) - M.sum(M.proBreaks(pr), function (b) { return M.tmin(b.end) - M.tmin(b.start); }); });
     appts.forEach(function (a) { if (a.date <= lim && a.status !== 'cancelado' && a.status !== 'faltou') booked += M.tmin(a.end) - M.tmin(a.start); });
     var occ = avail ? Math.min(100, booked / avail * 100) : 0;
     var kpis = '<div class="kpis">' + M.kpi('Faturamento', M.brl(fat), cmds.length + ' comanda(s) · vendido ' + M.brl0(sold), 'hero') +
@@ -81,7 +81,9 @@ function finData(from, to) {
   var fees = M.sum(rec, function (r) { return r.amount * M.payFee(r.method) / 100; });
   var exps = db.list('expense').filter(function (x) { return x.paid && (x.paidAt || x.date) >= from && (x.paidAt || x.date) <= to; });
   var out = M.sum(exps, function (x) { return x.amount; });
-  return { rec: rec, ent: ent, fees: fees, exps: exps, out: out, profit: ent - fees - out };
+  var pend = db.list('appt').filter(function (a) { return a.type !== 'bloqueio' && a.date >= from && a.date <= to && a.status !== 'cancelado' && a.status !== 'faltou' && a.status !== 'concluido' && !a.comandaId; });
+  var forecast = M.sum(pend, M.apptValue);
+  return { rec: rec, ent: ent, fees: fees, exps: exps, out: out, profit: ent - fees - out, pend: pend, forecast: forecast };
 }
 M.route('financeiro', {
   title: 'Resumo Financeiro', admin: true, tab: 'financeiro',
@@ -100,8 +102,11 @@ M.route('financeiro', {
     });
     var todayRec = M.sum(M.receipts(td, td), function (r) { return r.amount; });
     var kpis = '<div class="kpis">' + M.kpi('Lucro do período', '<span class="' + (f.profit < 0 ? 'bad-t' : '') + '">' + M.brl(f.profit) + '</span>', 'entradas − taxas − despesas pagas', 'hero') +
+      M.kpi('Previsto (agendamentos)', M.brl(f.forecast), f.pend.length + ' atendimento(s) ainda não realizado(s)') +
       M.kpi('Entradas', M.brl(f.ent), f.rec.length + ' recebimento(s)') + M.kpi('Despesas pagas', M.brl(f.out), f.exps.length + ' lançamento(s)') +
       M.kpi('Taxas de cartão', M.brl(f.fees)) + M.kpi('Caixa de hoje', M.brl(todayRec)) + '</div>';
+    var byDay = {}; f.pend.forEach(function (a) { byDay[a.date] = (byDay[a.date] || 0) + M.apptValue(a); });
+    var fore = Object.keys(byDay).sort().slice(0, 14).map(function (d) { return { l: M.dshort(d) + (d === td ? ' · hoje' : ''), v: byDay[d] }; });
     var pend = M.sec('Pendências') + '<div class="list">' +
       '<a class="li" href="#/cobrancas"><span class="li-ic gold">' + IC.charge + '</span><span class="li-b"><b>A receber de clientes</b><small>' + recv.length + ' cobrança(s) em aberto</small></span><span class="li-r"><b>' + M.brl(M.sum(recv, function (c) { return c.amount; })) + '</b></span></a>' +
       '<a class="li" href="#/despesas"><span class="li-ic bad">' + IC.wallet + '</span><span class="li-b"><b>Contas a pagar</b><small>vencidas e próximos 30 dias</small></span><span class="li-r"><b>' + M.brl(M.sum(topay, function (e) { return e.amount; })) + '</b></span></a>' +
@@ -111,6 +116,7 @@ M.route('financeiro', {
     var cats = Object.keys(byC).map(function (k) { return { l: k, v: byC[k] }; }).sort(function (a, b) { return b.v - a.v; });
     var ext = f.rec.map(function (r) { return { d: r.date, l: r.label, s: r.method, v: r.amount }; }).concat(f.exps.map(function (e) { return { d: e.paidAt || e.date, l: e.description, s: e.category, v: -e.amount }; })).sort(function (a, b) { return a.d < b.d ? 1 : -1; });
     return M.periodBar(x.st, 'fi-per') + '<p class="hint" style="margin:6px 2px 12px">' + esc(p.label) + '</p>' + kpis + pend + chart +
+      (fore.length ? M.sec('Previsão por agendamentos', 'próximos atendimentos ainda não realizados nem lançados em comanda') + '<div class="card pad">' + hbars(fore, M.brl0) + '</div>' : '') +
       (methods.length ? M.sec('Entradas por forma de pagamento') + '<div class="card pad">' + hbars(methods, M.brl) + '</div>' : '') +
       (cats.length ? M.sec('Despesas por categoria') + '<div class="card pad">' + hbars(cats, M.brl, true) + '</div>' : '') +
       M.sec('Extrato', ext.length + ' lançamento(s)') + (ext.length ? '<div class="list">' + ext.slice(0, 200).map(function (e) { return '<div class="li"><span class="li-ic ' + (e.v > 0 ? 'ok' : 'bad') + '">' + (e.v > 0 ? IC.plus : IC.minus) + '</span><span class="li-b"><b>' + esc(e.l) + '</b><small>' + M.dshort(e.d) + ' · ' + esc(e.s || '') + '</small></span><span class="li-r"><b class="' + (e.v > 0 ? 'ok-t' : '') + '">' + (e.v > 0 ? '+ ' : '− ') + M.brl(Math.abs(e.v)) + '</b></span></div>'; }).join('') + '</div>' : M.empty('Extrato', 'Nenhuma movimentação no período.'));

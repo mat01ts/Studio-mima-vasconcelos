@@ -22,7 +22,7 @@ function fromLocal() {
   return {
     salon: c.salon, online: c.online, hours: c.hours, closedDays: (c.closedDays || []).map(function (x) { return x.date; }),
     payments: (c.payments || []).map(function (p) { return p.name; }), cats: c.serviceCats || [],
-    pros: M.pros().filter(function (p) { return p.online !== false; }).map(function (p) { return { id: p.id, name: p.name, role: p.role, color: p.color, hours: p.hours || null, breakStart: p.breakStart, breakEnd: p.breakEnd, services: p.services || [], off: p.off || [] }; }),
+    pros: M.pros().filter(function (p) { return p.online !== false; }).map(function (p) { return { id: p.id, name: p.name, role: p.role, color: p.color, hours: p.hours || null, breaks: M.proBreaks(p), services: p.services || [], off: p.off || [] }; }),
     services: M.services().filter(function (s) { return s.online !== false; }).map(svcPublic),
     busy: db.list('appt').filter(function (a) { return a.status !== 'cancelado' && a.status !== 'faltou' && a.date >= M.today(); }).map(function (a) { return { proId: a.proId, date: a.date, start: a.start, end: a.end }; })
   };
@@ -59,7 +59,7 @@ function freeSlots(p, ds) {
   for (var t = M.tmin(h[0]); t + d <= M.tmin(h[1]); t += step) {
     var dt = M.pd(ds); dt.setHours(0, t, 0, 0); if (dt < minT) continue;
     var e = t + d;
-    if (p.breakStart && p.breakEnd && t < M.tmin(p.breakEnd) && M.tmin(p.breakStart) < e) continue;
+    if ((p.breaks || []).some(function (b) { return t < M.tmin(b.end) && M.tmin(b.start) < e; })) continue;
     if (busy.some(function (b) { return t < M.tmin(b.end) && M.tmin(b.start) < e; })) continue;
     out.push(M.hhmm(t));
   }

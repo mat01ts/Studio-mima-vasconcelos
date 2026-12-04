@@ -23,19 +23,23 @@ function prosView() {
     return '<button class="li" data-a="pf-edit" data-id="' + esc(p.id) + '"' + (p.active === false ? ' style="opacity:.5"' : '') + '>' + M.ava(p.name, p.color) + '<span class="li-b"><b>' + esc(p.name) + '</b><small>' + esc(p.role || 'Profissional') + (p.active === false ? ' · inativa' : '') + '</small></span><span class="li-r"><b>' + M.pct(p.commission || 0) + '</b><small>comissão</small></span></button>';
   }).join('') + '</div><p class="hint center mt">A comissão de cada serviço pode ser ajustada em Serviços. Ela é calculada quando a comanda é fechada.</p>';
 }
+function brkRow(b) {
+  return '<div class="var-row"><input class="input" type="time" data-bs value="' + esc(b.start || '') + '"><span class="muted" style="flex:0">até</span><input class="input" type="time" data-be value="' + esc(b.end || '') + '"><button type="button" class="ib" data-a="pf-brkdel" aria-label="Remover">' + IC.x + '</button></div>';
+}
 function pfForm(p) {
   var c = M.cfg(), own = !!p.hours;
   var hours = [0, 1, 2, 3, 4, 5, 6].map(function (d) {
     var h = own ? p.hours[d] : c.hours[d];
     return '<div class="row" style="gap:8px;margin-bottom:8px"><label class="ck" style="width:92px;padding:0"><input type="checkbox" name="on' + d + '" data-t="bool"' + (h ? ' checked' : '') + '>' + M.WK3[d] + '</label><input class="input" type="time" name="s' + d + '" value="' + (h ? h[0] : '09:00') + '"><input class="input" type="time" name="e' + d + '" value="' + (h ? h[1] : '18:00') + '"></div>';
   }).join('');
+  var brks = M.proBreaks(p);
   var svcs = M.services();
   var s = M.sheet({ title: p.id ? 'Editar profissional' : 'Nova profissional', cls: 'full', body: '<form id="pff">' +
     M.f.text('Nome', 'name', p.name, 'required') + M.f.text('Especialidade', 'role', p.role, 'placeholder="Ex.: Cabeleireira, Manicure"') + M.f.phone('WhatsApp', 'phone', p.phone) +
     '<div class="field"><label>Cor na agenda</label>' + M.f.colors('color', p.color || M.PRO_COLORS[M.pros(true).length % M.PRO_COLORS.length]) + '</div>' +
     '<div class="f2">' + M.f.number('Comissão em serviços (%)', 'commission', p.commission != null ? p.commission : 40, 'min="0" max="100" step="0.5"') + M.f.number('Comissão em produtos (%)', 'productCommission', p.productCommission != null ? p.productCommission : 10, 'min="0" max="100" step="0.5"') + '</div>' +
     M.sec('Horário de atendimento') + M.f.toggle('Horário próprio', 'ownHours', own, 'Desligado: segue o horário do salão (Configurações)') + '<div id="pf-hours"' + (own ? '' : ' hidden') + '>' + hours + '</div>' +
-    '<div class="f2">' + M.f.time('Intervalo de', 'breakStart', p.breakStart || '') + M.f.time('até', 'breakEnd', p.breakEnd || '') + '</div>' +
+    '<div class="field"><label>Intervalos (almoço, pausas...)</label><div id="pf-brks">' + brks.map(brkRow).join('') + '</div><div class="btns" style="margin-top:8px"><button type="button" class="btn sm soft" data-a="pf-brkadd">' + IC.plus + 'Intervalo</button></div><p class="hint">A agenda não oferece horário nesses intervalos. Pode criar quantos precisar.</p></div>' +
     (svcs.length ? M.sec('Serviços que realiza') + '<p class="hint" style="margin-top:-4px">Nenhum marcado = faz todos.</p>' + M.f.pick('services', svcs.map(function (v) { return { v: v.id, l: v.name }; }), p.services || [], true) : '') +
     M.sec('Mais') + M.f.toggle('Aparece na página de agendamento online', 'online', p.online !== false) + M.f.toggle('Profissional ativa', 'active', p.active !== false) +
     (db.cloud ? '<p class="hint">Para ela entrar no app com login próprio, cadastre o e-mail dela no Supabase (veja o README).</p>' : '') +
@@ -46,11 +50,14 @@ function pfForm(p) {
 document.addEventListener('change', function (e) { if (e.target.name === 'ownHours') { var s = M.sheetOf(e.target); if (s) s.find('#pf-hours').hidden = !e.target.checked; } });
 M.act['pf-new'] = function () { pfForm({}); };
 M.act['pf-edit'] = function (el) { pfForm(M.pro(el.dataset.id)); };
+M.act['pf-brkadd'] = function (el, e, s) { s.find('#pf-brks').insertAdjacentHTML('beforeend', brkRow({})); };
+M.act['pf-brkdel'] = function (el) { var r = el.closest('.var-row'); r.parentNode.removeChild(r); };
 M.act['pf-save'] = function (el, e, s) {
   var f = s.find('#pff'), d = M.read(f); if (!d.name) return M.toast('Informe o nome', true);
   var hours = null;
   if (d.ownHours) { hours = {}; for (var i = 0; i < 7; i++) hours[i] = d['on' + i] && d['s' + i] && d['e' + i] ? [d['s' + i], d['e' + i]] : null; }
-  db.save('pro', Object.assign({}, s.data.pro, { name: d.name, role: d.role, phone: d.phone, color: d.color || M.PRO_COLORS[0], commission: d.commission, productCommission: d.productCommission, hours: hours, breakStart: d.breakStart || '', breakEnd: d.breakEnd || '', services: d.services || [], online: !!d.online, active: !!d.active }));
+  var breaks = M.$$('.var-row', s.find('#pf-brks')).map(function (r) { return { start: M.$('[data-bs]', r).value, end: M.$('[data-be]', r).value }; }).filter(function (b) { return b.start && b.end && b.start < b.end; });
+  db.save('pro', Object.assign({}, s.data.pro, { name: d.name, role: d.role, phone: d.phone, color: d.color || M.PRO_COLORS[0], commission: d.commission, productCommission: d.productCommission, hours: hours, breaks: breaks, breakStart: '', breakEnd: '', services: d.services || [], online: !!d.online, active: !!d.active }));
   s.close(); M.toast('Profissional salva');
 };
 M.act['pf-del'] = function (el) {

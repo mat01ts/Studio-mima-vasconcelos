@@ -4,7 +4,7 @@
 (function () {
 'use strict';
 var db = M.db, esc = M.esc, IC = M.IC;
-M.VERSION = '1.1.0';
+M.VERSION = '1.2.0';
 var app = document.getElementById('app');
 
 M.hashPin = function (pin) {

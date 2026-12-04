@@ -119,7 +119,7 @@ function firstFree(pid, date, dur, period) {
   var lo = M.tmin(h[0]), hi = M.tmin(h[1]), rng = { manha: [0, 720], tarde: [720, 1080], noite: [1080, 1440] }[period] || [0, 1440];
   var p = M.pro(pid) || {}, busy = db.list('appt').filter(function (a) { return a.proId === pid && a.date === date && a.status !== 'cancelado' && a.status !== 'faltou'; });
   for (var t = Math.max(lo, rng[0]); t + dur <= hi && t < rng[1]; t += step) {
-    if (p.breakStart && p.breakEnd && t < M.tmin(p.breakEnd) && M.tmin(p.breakStart) < t + dur) continue;
+    if (M.proBreaks(p).some(function (b) { return t < M.tmin(b.end) && M.tmin(b.start) < t + dur; })) continue;
     if (!busy.some(function (a) { return t < M.tmin(a.end) && M.tmin(a.start) < t + dur; })) return M.hhmm(t);
   }
   return M.hhmm(Math.max(lo, rng[0]));
