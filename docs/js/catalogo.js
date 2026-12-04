@@ -22,29 +22,76 @@ function svcList() {
   var all = M.services(true);
   if (!all.length) return M.empty('Serviços', 'Cadastre os serviços do salão com valor, duração e comissão.', '<button class="btn pri" data-a="sv-fab">' + IC.plus + 'Novo serviço</button>');
   var groups = {}; all.forEach(function (s) { (groups[s.cat || 'Outros'] = groups[s.cat || 'Outros'] || []).push(s); });
-  return Object.keys(groups).sort().map(function (g) {
-    return M.sec(g, groups[g].length + '') + '<div class="list">' + groups[g].map(function (s) {
-      return '<button class="li" data-a="sv-edit" data-id="' + esc(s.id) + '"' + (s.active === false ? ' style="opacity:.5"' : '') + '><span class="li-ic">' + IC.sparkle + '</span><span class="li-b"><b>' + esc(s.name) + '</b><small>' + M.dur(s.dur) + (s.commission !== '' && s.commission != null ? ' · comissão ' + M.pct(s.commission) : '') + (s.online === false ? ' · fora do link' : '') + (s.active === false ? ' · inativo' : '') + '</small></span><span class="li-r"><b>' + M.brl(s.price) + '</b>' + (s.priceFrom ? '<small>a partir de</small>' : '') + '</span></button>';
-    }).join('') + '</div>';
-  }).join('');
+  var order = M.cfg().serviceCats || [];
+  return '<button class="banner rose" data-a="go" data-to="pagina" style="margin-bottom:14px"><span class="li-ic gold">' + IC.link + '</span><span class="grow"><b>Ver o catálogo como a cliente vê</b><small>Fotos, preços por comprimento e pedido de agendamento</small></span>' + M.chev + '</button>' +
+    Object.keys(groups).sort(function (x, y) { var i = order.indexOf(x), j = order.indexOf(y); return (i < 0 ? 99 : i) - (j < 0 ? 99 : j) || x.localeCompare(y); }).map(function (g) {
+      return M.sec(g, groups[g].length + '') + '<div class="list">' + groups[g].map(function (s) {
+        var vs = M.svcVariants(s);
+        var thumb = s.photo ? '<span class="li-ph" style="background-image:url(\'' + esc(s.photo) + '\')"></span>' : '<span class="li-ic">' + IC.sparkle + '</span>';
+        return '<button class="li" data-a="sv-edit" data-id="' + esc(s.id) + '"' + (s.active === false ? ' style="opacity:.5"' : '') + '>' + thumb + '<span class="li-b"><b>' + esc(s.name) + '</b><small>' + M.dur(s.dur) + (vs.length ? ' · ' + vs.length + ' comprimentos' : '') + (s.commission !== '' && s.commission != null ? ' · comissão ' + M.pct(s.commission) : '') + (s.online === false ? ' · fora do catálogo' : '') + (s.active === false ? ' · inativo' : '') + '</small></span><span class="li-r"><b>' + M.brl(M.svcMin(s)) + '</b>' + (s.priceFrom || vs.length ? '<small>a partir de</small>' : '') + '</span></button>';
+      }).join('') + '</div>';
+    }).join('');
+}
+var LENS = ['Curto', 'Médio', 'Longo', 'Super longo'];
+function varRow(v) {
+  return '<div class="var-row"><input class="input" data-vn placeholder="Ex.: Curto" value="' + esc(v.name || '') + '"><input class="input" data-vp inputmode="decimal" placeholder="0,00" value="' + (v.price != null && v.price !== '' ? M.mval(v.price) : '') + '"><button type="button" class="ib" data-a="sv-vdel" aria-label="Remover">' + IC.x + '</button></div>';
+}
+function photoBox(src) {
+  return '<div class="ph-box">' + (src ? '<img src="' + esc(src) + '" alt="">' : '<span class="muted small">Sem foto</span>') + '</div>';
+}
+function photoBtns(has) {
+  return '<label class="btn sm soft">' + IC.upload + (has ? 'Trocar foto' : 'Escolher foto') + '<input type="file" accept="image/*" data-c="sv-photo" hidden></label>' + (has ? '<button type="button" class="btn sm ghost" data-a="sv-phdel">Remover</button>' : '');
+}
+function galHtml(list) {
+  return (list || []).map(function (g, i) { return '<span class="gal-th"><img src="' + esc(g) + '" alt=""><button type="button" data-a="sv-gdel" data-i="' + i + '" aria-label="Remover">' + IC.x + '</button></span>'; }).join('') +
+    ((list || []).length < 4 ? '<label class="gal-add">' + IC.plus + '<input type="file" accept="image/*" data-c="sv-gadd" hidden></label>' : '');
 }
 function svcForm(s) {
   var cats = M.cfg().serviceCats || [];
   var durOpts = DURS.slice(); if (s.dur && durOpts.indexOf(s.dur) < 0) durOpts.push(s.dur); durOpts.sort(function (a, b) { return a - b; });
+  var vs = M.svcVariants(s);
   var sh = M.sheet({ title: s.id ? 'Editar serviço' : 'Novo serviço', cls: 'full', body: '<form data-f="sv-save" id="svf">' +
-    M.f.text('Nome do serviço', 'name', s.name, 'required placeholder="Ex.: Aminoplastia"') +
+    '<div class="field"><label>Foto do catálogo</label><div id="sv-ph">' + photoBox(s.photo) + '</div><div class="btns" id="sv-phb" style="margin-top:8px">' + photoBtns(!!s.photo) + '</div></div>' +
+    M.f.text('Nome do serviço', 'name', s.name, 'required placeholder="Ex.: Progressiva ácida"') +
     '<div class="field"><label>Categoria</label>' + M.f.pick('cat', cats, s.cat || cats[0]) + '<input class="input" name="newCat" placeholder="ou crie uma categoria nova" style="margin-top:8px"></div>' +
-    '<div class="f2">' + M.f.money('Valor', 'price', s.price) + M.f.select('Duração', 'dur', durOpts.map(function (d) { return { v: d, l: M.dur(d) }; }), s.dur || 60) + '</div>' +
-    M.f.check('Valor “a partir de” (varia com o comprimento do cabelo)', 'priceFrom', s.priceFrom) +
+    '<div class="f2">' + M.f.money(vs.length ? 'Valor (sem variação)' : 'Valor', 'price', s.price) + M.f.select('Duração', 'dur', durOpts.map(function (d) { return { v: d, l: M.dur(d) }; }), s.dur || 60) + '</div>' +
+    '<div class="field"><label>Preço por comprimento do cabelo</label><div id="sv-vars">' + vs.map(varRow).join('') + '</div>' +
+    '<div class="btns" style="margin-top:8px"><button type="button" class="btn sm soft" data-a="sv-vadd">' + IC.plus + 'Variação</button>' + (vs.length ? '' : '<button type="button" class="btn sm ghost" data-a="sv-vlens">Curto · Médio · Longo · Super longo</button>') + '</div>' +
+    '<p class="hint">Com variações, a cliente escolhe o comprimento no catálogo e o valor certo vai para a agenda e a comanda.</p></div>' +
+    M.f.check('Valor “a partir de” (pode mudar após avaliação)', 'priceFrom', s.priceFrom) +
+    M.f.check('Com finalização', 'finish', s.finish) +
+    M.f.area('Descrição (aparece no catálogo)', 'desc', s.desc, 'rows="3"') +
+    M.f.text('Observação no catálogo', 'note', s.note, 'placeholder="Ex.: Valores a partir de, podendo ter alteração após avaliação."') +
+    '<div class="field"><label>Fotos de resultado</label><div class="gal" id="sv-gal">' + galHtml(s.gallery) + '</div></div>' +
     M.f.number('Comissão da profissional (%)', 'commission', s.commission, 'min="0" max="100" step="0.5" placeholder="Usar a comissão padrão de cada profissional"', 'Deixe em branco para usar a comissão padrão de cada profissional.') +
     M.f.number('Custo de material (R$, opcional)', 'cost', s.cost, 'min="0" step="0.01"', 'Usado para calcular a margem no relatório de performance.') +
-    M.f.area('Descrição (aparece no link online)', 'desc', s.desc, 'rows="2"') +
-    M.f.toggle('Aparece na página de agendamento online', 'online', s.online !== false) +
+    M.f.toggle('Aparece no catálogo online', 'online', s.online !== false) +
     M.f.toggle('Serviço ativo', 'active', s.active !== false) +
     (s.id ? '<button type="button" class="btn danger block mt" data-a="sv-del" data-id="' + esc(s.id) + '">' + IC.trash + 'Excluir serviço</button>' : '') + '</form>',
     foot: '<button class="btn line" data-a="sh-close">Cancelar</button><button class="btn pri" data-a="sv-submit">Salvar</button>' });
-  sh.data.svc = s;
+  sh.data.svc = s; sh.data.photo = s.photo || ''; sh.data.gallery = (s.gallery || []).slice();
 }
+M.act['sv-vadd'] = function (el, e, s) { var box = s.find('#sv-vars'); box.insertAdjacentHTML('beforeend', varRow({})); var all = M.$$('[data-vn]', box); all[all.length - 1].focus(); };
+M.act['sv-vlens'] = function (el, e, s) { var box = s.find('#sv-vars'), p = M.read(s.find('#svf')).price || ''; box.innerHTML = LENS.map(function (n) { return varRow({ name: n, price: p }); }).join(''); el.style.display = 'none'; };
+M.act['sv-vdel'] = function (el) { var r = el.closest('.var-row'); r.parentNode.removeChild(r); };
+// reduz a foto no próprio aparelho antes de salvar
+M.resizeImage = function (file, max, q) {
+  return new Promise(function (res, rej) {
+    var r = new FileReader();
+    r.onload = function () { var img = new Image(); img.onload = function () { var k = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); res(c.toDataURL('image/jpeg', q || 0.8)); }; img.onerror = rej; img.src = r.result; };
+    r.onerror = rej; r.readAsDataURL(file);
+  });
+};
+M.changes['sv-photo'] = function (el, e, s) {
+  var f = el.files && el.files[0]; if (!f) return;
+  M.resizeImage(f, 900, 0.8).then(function (url) { s.data.photo = url; s.find('#sv-ph').innerHTML = photoBox(url); s.find('#sv-phb').innerHTML = photoBtns(true); }, function () { M.toast('Não consegui abrir essa imagem', true); });
+};
+M.act['sv-phdel'] = function (el, e, s) { s.data.photo = ''; s.find('#sv-ph').innerHTML = photoBox(''); s.find('#sv-phb').innerHTML = photoBtns(false); };
+M.changes['sv-gadd'] = function (el, e, s) {
+  var f = el.files && el.files[0]; if (!f) return;
+  M.resizeImage(f, 600, 0.78).then(function (url) { s.data.gallery.push(url); s.find('#sv-gal').innerHTML = galHtml(s.data.gallery); });
+};
+M.act['sv-gdel'] = function (el, e, s) { s.data.gallery.splice(+el.dataset.i, 1); s.find('#sv-gal').innerHTML = galHtml(s.data.gallery); };
 M.act['sv-edit'] = function (el) { svcForm(M.svc(el.dataset.id)); };
 M.act['sv-submit'] = function (el, e, s) { var f = s.find('#svf'); M.forms['sv-save'](f, M.read(f), s); };
 M.forms['sv-save'] = function (f, d, s) {
@@ -52,7 +99,9 @@ M.forms['sv-save'] = function (f, d, s) {
   var cat = d.newCat || d.cat || 'Outros';
   if (d.newCat) { var cats = (M.cfg().serviceCats || []).slice(); if (cats.indexOf(d.newCat) < 0) { cats.push(d.newCat); M.saveCfg({ serviceCats: cats }); } }
   var commission = f.commission.value.trim() === '' ? '' : d.commission;
-  db.save('service', Object.assign({}, s.data.svc, { name: d.name, cat: cat, price: d.price, dur: +d.dur || 60, priceFrom: !!d.priceFrom, commission: commission, cost: d.cost || 0, desc: d.desc || '', online: !!d.online, active: !!d.active }));
+  var variants = M.$$('.var-row', f).map(function (r) { return { name: M.$('[data-vn]', r).value.trim(), price: M.num(M.$('[data-vp]', r).value) }; }).filter(function (v) { return v.name; });
+  var price = variants.length ? Math.min.apply(null, variants.map(function (v) { return v.price; })) : d.price;
+  db.save('service', Object.assign({}, s.data.svc, { name: d.name, cat: cat, price: price, dur: +d.dur || 60, variants: variants, priceFrom: !!d.priceFrom, finish: !!d.finish, commission: commission, cost: d.cost || 0, desc: d.desc || '', note: d.note || '', photo: s.data.photo || '', gallery: s.data.gallery, online: !!d.online, active: !!d.active }));
   s.close(); M.toast('Serviço salvo');
 };
 M.act['sv-del'] = function (el, e, s) {

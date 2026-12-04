@@ -4,7 +4,7 @@
 (function () {
 'use strict';
 var db = M.db, esc = M.esc, IC = M.IC;
-M.VERSION = '1.0.0';
+M.VERSION = '1.1.0';
 var app = document.getElementById('app');
 
 M.hashPin = function (pin) {
@@ -14,22 +14,32 @@ M.hashPin = function (pin) {
 };
 
 /* ---------------- dados iniciais ---------------- */
+var L4 = function (a, b, c, d) { return [{ name: 'Curto', price: a }, { name: 'Médio', price: b }, { name: 'Longo', price: c }, { name: 'Super longo', price: d }]; };
+var AVAL = 'Valores a partir de, podendo ter alteração após avaliação.';
+// catálogo do Studio (WhatsApp Business) — fotos em img/servicos/
 var SERVICES = [
-  ['Cabelo', 'Corte feminino', 90, 60], ['Cabelo', 'Escova', 60, 45], ['Cabelo', 'Escova modelada', 75, 60], ['Cabelo', 'Penteado', 150, 60],
-  ['Química', 'Aminoplastia', 280, 180, 1], ['Química', 'Progressiva', 250, 180, 1], ['Química', 'Botox capilar', 180, 120, 1], ['Química', 'Selagem', 200, 150, 1],
-  ['Tratamentos', 'Hidratação', 80, 45], ['Tratamentos', 'Reconstrução', 110, 60], ['Tratamentos', 'Cronograma capilar', 95, 60], ['Tratamentos', 'Cauterização', 120, 60],
-  ['Coloração', 'Coloração', 150, 90, 1], ['Coloração', 'Mechas / Luzes', 380, 240, 1], ['Coloração', 'Tonalização', 120, 60],
-  ['Unhas', 'Manicure', 35, 45], ['Unhas', 'Pedicure', 40, 45], ['Unhas', 'Pé e mão', 70, 90],
-  ['Sobrancelhas & Cílios', 'Design de sobrancelha', 45, 30], ['Sobrancelhas & Cílios', 'Design com henna', 55, 40]
+  { key: 'acida', cat: 'Alisamentos', name: 'Progressiva ácida', dur: 210, priceFrom: true, variants: L4(280, 300, 340, 380), desc: 'Alinhamento com Brasoul Radiant Absolute Smooth (aminoplastia) — óleo de argan, óleo de coco e manteiga de karité. Fios lisos, macios e com brilho de espelho.', note: AVAL },
+  { key: 'formol', cat: 'Alisamentos', name: 'Progressiva formol', dur: 180, priceFrom: true, variants: L4(260, 280, 310, 350), desc: 'Brasoul Luster Extreme Smooth · Brazilian Keratin. Liso intenso e duradouro, com óleo de abacate e manteiga de murumuru.', note: AVAL },
+  { key: 'cristalizacao', cat: 'Alisamentos', name: 'Cristalização', dur: 150, priceFrom: true, variants: L4(230, 250, 280, 300), desc: 'Brasoul Radiant BB Cream 10 em 1 (aminoplastia): sela as cutículas, reduz o frizz e devolve o brilho com vitamina E e ômega 3.', note: AVAL },
+  { key: 'botox', cat: 'Alisamentos', name: 'Botox · redução de volume', dur: 150, priceFrom: true, variants: L4(170, 180, 190, 210), desc: 'Redução de volume com Brasoul Sublime BTX orgânico. Fios alinhados, hidratados e sem frizz.', note: AVAL },
+  { key: 'ozonio', cat: 'Tratamentos', name: 'Tratamento com vapor de ozônio', dur: 90, finish: true, variants: L4(110, 120, 140, 150), desc: 'Tratamento profundo com vapor de ozônio e máscara Brasoul Cure Bioactive. Com finalização.' },
+  { key: 'moreno', cat: 'Coloração', name: 'Moreno iluminado', dur: 240, price: 260, priceFrom: true, finish: true, desc: 'Moreno iluminado sem descoloração, com finalização.', note: AVAL },
+  { key: 'corte', cat: 'Cortes', name: 'Corte', dur: 60, price: 80, finish: true, desc: 'Corte com finalização.' }
 ];
+function svcRecord(x, i) {
+  var vs = x.variants || null, price = vs ? Math.min.apply(null, vs.map(function (v) { return v.price; })) : x.price;
+  return { id: 'sv-' + x.key, name: x.name, cat: x.cat, price: price, dur: x.dur, priceFrom: !!x.priceFrom || !!vs, variants: vs || [], finish: !!x.finish, desc: x.desc || '', note: x.note || '',
+    photo: 'img/servicos/' + x.key + '.jpg', gallery: ['img/servicos/' + x.key + '-1.jpg', 'img/servicos/' + x.key + '-2.jpg'], commission: '', online: true, active: true, sort: i + 1 };
+}
+M.CATALOG = SERVICES; M.svcRecord = svcRecord;
 function seedBase() {
   var s = JSON.parse(JSON.stringify(M.DEFAULT_SETTINGS)); s.salon.ownerName = 'Mima';
   db.save('settings', s);
   db.saveMany('pro', [
     { id: 'mima', name: 'Mima Vasconcelos', role: 'Cabeleireira · Proprietária', color: '#d39482', commission: 0, productCommission: 0, sort: 1, online: true, active: true },
-    { id: 'lorena', name: 'Lorena', role: 'Cabeleireira e manicure', color: '#b8915a', commission: 40, productCommission: 10, sort: 2, online: true, active: true }
+    { id: 'lorena', name: 'Lorena', role: 'Cabeleireira', color: '#b8915a', commission: 40, productCommission: 10, sort: 2, online: true, active: true }
   ]);
-  db.saveMany('service', SERVICES.map(function (x, i) { return { name: x[1], cat: x[0], price: x[2], dur: x[3], priceFrom: !!x[4], commission: '', online: true, active: true, sort: i }; }));
+  db.saveMany('service', SERVICES.map(svcRecord));
   db.saveMany('template', M.DEFAULT_TEMPLATES.map(function (t) { return Object.assign({}, t); }));
 }
 function rng(seed) { return function () { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; }; }
@@ -45,29 +55,32 @@ function seedDemo() {
   clients[2].anamnese = { answers: { q1: true, q2: false, q6: 'Progressiva em agosto', q8: 'Ondulado', q9: ['Ressecado', 'Com frizz'], q11: true }, details: { q1: 'Formol' }, alert: 'alguma alergia (produtos, cosméticos, medicamentos): Formol', date: new Date().toISOString(), signature: '' };
   db.saveMany('client', clients);
   var svcs = M.services(), byName = function (n) { return svcs.filter(function (s) { return s.name === n; })[0]; };
-  var mimaSvc = ['Aminoplastia', 'Progressiva', 'Botox capilar', 'Coloração', 'Corte feminino', 'Mechas / Luzes', 'Escova modelada', 'Hidratação', 'Selagem', 'Reconstrução'].map(byName);
-  var loSvc = ['Manicure', 'Pé e mão', 'Pedicure', 'Escova', 'Design de sobrancelha', 'Hidratação', 'Design com henna', 'Cronograma capilar'].map(byName);
+  var mimaSvc = ['Progressiva ácida', 'Progressiva formol', 'Cristalização', 'Botox · redução de volume', 'Moreno iluminado', 'Corte', 'Tratamento com vapor de ozônio', 'Progressiva ácida'].map(byName);
+  var loSvc = ['Corte', 'Tratamento com vapor de ozônio', 'Corte', 'Botox · redução de volume', 'Tratamento com vapor de ozônio'].map(byName);
+  var itemOf = function (s) { var vs = M.svcVariants(s); if (!vs.length) return { serviceId: s.id, name: s.name, price: s.price, dur: s.dur }; var v = pick(vs); return { serviceId: s.id, variant: v.name, name: s.name + ' (' + v.name + ')', price: v.price, dur: s.dur }; };
   var products = [
     { name: 'Shampoo pós-química 300ml', brand: 'Brasoul', cat: 'Revenda', cost: 38, price: 79, stock: 9, minStock: 3 },
     { name: 'Máscara reconstrutora 500g', brand: 'Brasoul', cat: 'Revenda', cost: 55, price: 119, stock: 2, minStock: 3 },
     { name: 'Óleo de argan 60ml', brand: 'Brasoul', cat: 'Revenda', cost: 29, price: 69, stock: 12, minStock: 4 },
     { name: 'Leave-in termoativado', brand: 'Brasoul', cat: 'Revenda', cost: 24, price: 59, stock: 7, minStock: 3 },
-    { name: 'Aminoplastia Absolute Smooth 1L', brand: 'Brasoul', cat: 'Uso profissional', cost: 260, price: 0, stock: 3, minStock: 2, unit: 'un' },
-    { name: 'Coloração 7.0', brand: 'Profissional', cat: 'Uso profissional', cost: 18, price: 0, stock: 14, minStock: 6 },
-    { name: 'Esmalte cremoso', brand: 'Diversas', cat: 'Uso profissional', cost: 6, price: 0, stock: 40, minStock: 15 },
-    { name: 'Lixa descartável (cx)', brand: 'Diversas', cat: 'Uso profissional', cost: 22, price: 0, stock: 1, minStock: 2, unit: 'cx' }
+    { name: 'Radiant Absolute Smooth (aminoplastia) 1L', brand: 'Brasoul', cat: 'Uso profissional', cost: 260, price: 0, stock: 3, minStock: 2 },
+    { name: 'Luster Extreme Smooth 1L', brand: 'Brasoul', cat: 'Uso profissional', cost: 240, price: 0, stock: 2, minStock: 1 },
+    { name: 'Radiant BB Cream 10 em 1 · 1L', brand: 'Brasoul', cat: 'Uso profissional', cost: 210, price: 0, stock: 1, minStock: 2 },
+    { name: 'Sublime BTX orgânico 1kg', brand: 'Brasoul', cat: 'Uso profissional', cost: 190, price: 0, stock: 2, minStock: 1 },
+    { name: 'Cure Bioactive Mask 300g', brand: 'Brasoul', cat: 'Uso profissional', cost: 85, price: 0, stock: 4, minStock: 2 }
   ].map(function (p, i) { return Object.assign({ id: 'dp' + i, unit: 'un', active: true, demo: true }, p); });
   db.saveMany('product', products);
   db.saveMany('stockmove', products.map(function (p) { return { productId: p.id, qty: p.stock, reason: 'inicial', date: M.addDays(td, -40), note: 'Estoque inicial', demo: true }; }));
+  var OZ = byName('Tratamento com vapor de ozônio'), AC = byName('Progressiva ácida');
   var pk = db.saveMany('package', [
-    { name: 'Cronograma 4 sessões', items: [{ serviceId: byName('Hidratação').id, qty: 2 }, { serviceId: byName('Reconstrução').id, qty: 1 }, { serviceId: byName('Cauterização').id, qty: 1 }], price: 340, validity: 90, active: true },
-    { name: 'Progressiva + 2 hidratações', items: [{ serviceId: byName('Progressiva').id, qty: 1 }, { serviceId: byName('Hidratação').id, qty: 2 }], price: 360, validity: 120, active: true }
+    { name: 'Ozônio · 4 sessões', items: [{ serviceId: OZ.id, qty: 4 }], price: 420, validity: 120, active: true },
+    { name: 'Progressiva ácida + 2 ozônios', items: [{ serviceId: AC.id, qty: 1 }, { serviceId: OZ.id, qty: 2 }], price: 480, validity: 120, active: true }
   ]);
-  db.save('clientpkg', { clientId: 'dc4', clientName: clients[4].name, packageId: pk[0].id, name: pk[0].name, price: 340, items: [{ serviceId: byName('Hidratação').id, name: 'Hidratação', qty: 2, used: 1 }, { serviceId: byName('Reconstrução').id, name: 'Reconstrução', qty: 1, used: 0 }, { serviceId: byName('Cauterização').id, name: 'Cauterização', qty: 1, used: 0 }], soldAt: M.addDays(td, -20), expires: M.addDays(td, 70), history: [], demo: true });
+  db.save('clientpkg', { clientId: 'dc4', clientName: clients[4].name, packageId: pk[0].id, name: pk[0].name, price: 420, items: [{ serviceId: OZ.id, name: OZ.name, qty: 4, used: 1 }], soldAt: M.addDays(td, -20), expires: M.addDays(td, 100), history: [], demo: true });
 
   var appts = [], cmds = [], charges = [], num = 0, pays = ['Pix', 'Pix', 'Pix', 'Dinheiro', 'Cartão de débito', 'Cartão de crédito', 'Cartão de crédito'];
   var start = M.mshift(M.mkey(td), -1) + '-01', end = M.addDays(td, 24), online = 0;
-  var blocks = {}; blocks[M.addDays(td, -3)] = ['mima', 'Médico', '15:00', '16:30']; blocks[M.addDays(td, 6)] = ['lorena', 'Curso de nail design', '08:00', '12:00']; blocks[M.addDays(td, 2)] = ['mima', 'Igreja', '18:00', '19:00'];
+  var blocks = {}; blocks[M.addDays(td, -3)] = ['mima', 'Médico', '15:00', '16:30']; blocks[M.addDays(td, 6)] = ['lorena', 'Curso Brasoul', '08:00', '12:00']; blocks[M.addDays(td, 2)] = ['mima', 'Igreja', '18:00', '19:00'];
   for (var d = start; d <= end; d = M.addDays(d, 1)) {
     if (M.holiday(d) === 'Natal' || M.holiday(d) === 'Ano Novo') continue;
     ['mima', 'lorena'].forEach(function (pid) {
@@ -76,15 +89,15 @@ function seedDemo() {
       var max = d > td ? (M.diffDays(td, d) > 14 ? 1 + Math.floor(R() * 2) : 2 + Math.floor(R() * 3)) : 2 + Math.floor(R() * 4);
       if (blocks[d] && blocks[d][0] === pid) appts.push({ type: 'bloqueio', proId: pid, title: blocks[d][1], date: d, start: blocks[d][2], end: blocks[d][3], status: 'agendado', items: [], demo: true });
       for (var k = 0; k < max; k++) {
-        var s = pick(list), s2 = pid === 'lorena' && chance(.15) ? byName('Design de sobrancelha') : null;
+        var s = pick(list), s2 = s.cat !== 'Cortes' && chance(.12) ? byName('Corte') : null;
         var dur = s.dur + (s2 ? s2.dur : 0);
         if (t + dur > endM) break;
         if (blocks[d] && blocks[d][0] === pid && t < M.tmin(blocks[d][3]) && M.tmin(blocks[d][2]) < t + dur) { t = M.tmin(blocks[d][3]); continue; }
         if (pid === 'mima' && t < 13 * 60 && t + dur > 12 * 60 && chance(.6)) { t = 13 * 60; continue; }
-        var c = pick(clients), items = [{ serviceId: s.id, name: s.name, price: s.price, dur: s.dur }];
-        if (s2) items.push({ serviceId: s2.id, name: s2.name, price: s2.price, dur: s2.dur });
+        var c = pick(clients), items = [itemOf(s)];
+        if (s2) items.push(itemOf(s2));
         var stt = d < td || (d === td && t + dur < M.nowMin()) ? (chance(.06) ? 'faltou' : chance(.05) ? 'cancelado' : 'concluido') : chance(.6) ? 'confirmado' : 'agendado';
-        var src = d >= td && online < 3 && chance(.12) ? 'online' : 'agenda'; if (src === 'online') online++;
+        var src = 'agenda';
         var a = { id: 'da' + appts.length, type: 'cliente', proId: pid, clientId: c.id, clientName: c.name, phone: c.phone, items: items, date: d, start: M.hhmm(t), end: M.hhmm(t + dur), status: src === 'online' ? 'agendado' : stt, source: src, seen: src !== 'online', demo: true, createdAt: new Date(M.pd(d).getTime() - 5 * 864e5).toISOString() };
         appts.push(a);
         if (stt === 'concluido' && src !== 'online') {
@@ -101,6 +114,16 @@ function seedDemo() {
     });
   }
   db.saveMany('appt', appts); db.saveMany('comanda', cmds); db.saveMany('charge', charges);
+  // pedidos de pré-agendamento feitos pelas clientes no link
+  var reqs = [
+    ['Juliana Prado', '11987651234', [itemOf(byName('Progressiva ácida'))], null, M.addDays(td, 3), '09:00', 'Pix', 'Meu cabelo é bem volumoso, abaixo do ombro.', 'novo', 2],
+    ['Bruna Teixeira', '11976543210', [itemOf(byName('Cristalização')), itemOf(byName('Corte'))], 'mima', M.addDays(td, 5), '', 'Cartão de crédito', '', 'novo', 5],
+    ['Camila Duarte', '11965432109', [itemOf(byName('Moreno iluminado'))], null, '', '', 'Pix', 'Quero algo bem natural, mando foto de referência.', 'novo', 26],
+    [clients[7].name, clients[7].phone, [itemOf(byName('Tratamento com vapor de ozônio'))], 'lorena', M.addDays(td, 2), '14:00', 'Dinheiro', '', 'conversando', 30]
+  ];
+  db.saveMany('request', reqs.map(function (r, i) {
+    return { id: 'dr' + i, token: 'demo' + i, status: r[8], name: r[0], phone: r[1], items: r[2], proId: r[3], date: r[4], time: r[5], period: r[5] ? '' : 'tarde', payment: r[6], notes: r[7], source: 'online', demo: true, createdAt: new Date(Date.now() - r[9] * 36e5).toISOString() };
+  }));
   var mk = M.mkey(td), pk2 = M.mshift(mk, -1), exp = [];
   [[pk2, true], [mk, false]].forEach(function (m) {
     exp.push({ description: 'Aluguel do salão', amount: 1800, date: m[0] + '-05', category: 'Aluguel', paid: true, paidAt: m[0] + '-05' });
@@ -122,10 +145,10 @@ function welcome() {
   app.innerHTML = '<div class="auth">' + M.logo() + '<div class="card"><h1>Bem-vinda, Mima!</h1><p class="lead">Este é o sistema do Estúdio Mima Vasconcelos: agenda, clientes, comandas, financeiro e agendamento online — tudo no seu celular.</p>' +
     '<button class="btn gold block" data-a="wl-demo">' + IC.sparkle + 'Explorar com dados de exemplo</button>' +
     '<button class="btn line block mt" data-a="wl-zero">Começar do zero</button>' +
-    '<p class="hint center mt">Os dois já vêm com Mima e Lorena, os serviços mais comuns (com valores sugeridos para você ajustar) e mensagens prontas. Os exemplos podem ser apagados depois em Configurações.</p></div></div>';
+    '<p class="hint center mt">Os dois já vêm com Mima e Lorena, os serviços do seu catálogo (com fotos, preços por comprimento e descrições) e mensagens prontas. Os exemplos podem ser apagados depois em Configurações.</p></div></div>';
 }
 M.act['wl-demo'] = function () { seedBase(); seedDemo(); start(); M.toast('Dados de exemplo carregados'); };
-M.act['wl-zero'] = function () { seedBase(); start(); M.go('servicos'); M.toast('Revise os valores dos serviços'); };
+M.act['wl-zero'] = function () { seedBase(); start(); M.go('servicos'); M.toast('Seu catálogo já está pronto'); };
 
 function loginScreen(msg) {
   app.innerHTML = '<div class="auth">' + M.logo() + '<form class="card" data-f="lg"><h1>Entrar</h1><p class="lead">Use o e-mail e a senha cadastrados para o salão.</p>' +
@@ -168,7 +191,10 @@ M.act.logout = function () {
 /* ---------------- abertura ---------------- */
 function ensureDefaults() {
   if (!db.get('settings', 'main') && db.isAdmin()) seedBase();
-  if (!db.list('template').length && db.isAdmin()) db.saveMany('template', M.DEFAULT_TEMPLATES.map(function (t) { return Object.assign({}, t); }));
+  if (!db.isAdmin()) return;
+  var keys = db.list('template').map(function (t) { return t.key; });
+  var miss = M.DEFAULT_TEMPLATES.filter(function (t) { return keys.indexOf(t.key) < 0 && (!keys.length || t.key === 'saudacao' || t.key === 'pedido'); });
+  if (miss.length) db.saveMany('template', miss.map(function (t) { return Object.assign({}, t); }));
 }
 function start() {
   ensureDefaults();

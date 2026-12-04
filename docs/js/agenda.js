@@ -90,7 +90,9 @@ function vDay() {
   var ca = clientAppts(all), prev = M.sum(ca, M.apptValue);
   var online = db.list('appt').filter(function (a) { return a.source === 'online' && !a.seen && a.status !== 'cancelado' && a.date >= M.today(); });
   var info = '<div class="ag-info"><span><b>' + M.cap(M.dlong(date)) + '</b></span><span>' + (hol ? '<span class="hol-chip">' + esc(hol) + '</span> ' : '') + (closed ? '<span class="pill grey">' + esc(closed) + '</span> ' : '') + (ca.length ? ca.length + (ca.length === 1 ? ' atendimento' : ' atendimentos') + ' · <b>' + M.brl0(prev) + '</b>' : 'Sem atendimentos') + '</span></div>';
-  var banner = online.length ? '<div style="padding:8px 8px 0;max-width:1180px;margin:0 auto"><button class="banner rose" data-a="ag-online"><span class="li-ic gold">' + IC.link + '</span><span class="grow"><b>' + online.length + (online.length === 1 ? ' novo agendamento online' : ' novos agendamentos online') + '</b><small>Toque para confirmar ou recusar</small></span>' + M.chev + '</button></div>' : '';
+  var reqs = M.newRequests().length;
+  var banner = reqs ? '<div style="padding:8px 8px 0;max-width:1180px;margin:0 auto"><button class="banner rose" data-a="go" data-to="pedidos"><span class="li-ic gold">' + IC.calchk + '</span><span class="grow"><b>' + reqs + (reqs === 1 ? ' pedido de agendamento' : ' pedidos de agendamento') + '</b><small>Clientes do catálogo esperando sua resposta</small></span>' + M.chev + '</button></div>' : '';
+  banner += online.length ? '<div style="padding:8px 8px 0;max-width:1180px;margin:0 auto"><button class="banner rose" data-a="ag-online"><span class="li-ic gold">' + IC.link + '</span><span class="grow"><b>' + online.length + (online.length === 1 ? ' novo agendamento online' : ' novos agendamentos online') + '</b><small>Toque para confirmar ou recusar</small></span>' + M.chev + '</button></div>' : '';
 
   var times = '';
   for (var m = r0; m <= r1; m += 60) times += '<span style="top:' + ((m - r0) * PPM) + 'px">' + M.hhmm(m) + '</span>';
@@ -117,7 +119,9 @@ function vDay() {
 
 function topActions() {
   var td = M.today().slice(5), bd = db.list('client').filter(function (c) { return c.birth && c.birth.slice(5) === td; }).length;
-  return '<button class="ib" data-a="ag-bday" aria-label="Aniversariantes">' + IC.cake + (bd ? '<span class="badge gold">' + bd + '</span>' : '') + '</button>' +
+  var rq = M.newRequests().length;
+  return (rq ? '<button class="ib" data-a="go" data-to="pedidos" aria-label="Pedidos de agendamento">' + IC.calchk + '<span class="badge">' + rq + '</span></button>' : '') +
+    '<button class="ib" data-a="ag-bday" aria-label="Aniversariantes">' + IC.cake + (bd ? '<span class="badge gold">' + bd + '</span>' : '') + '</button>' +
     '<button class="ib" data-a="ag-search" aria-label="Buscar">' + IC.search + '</button>' +
     '<button class="ib" data-a="ag-overview" aria-label="Calendário semanal e mensal">' + IC.cal + '</button>' +
     '<button class="ib" data-a="ag-more" aria-label="Mais opções">' + IC.dots + '</button>';
@@ -253,16 +257,18 @@ function apptBody(a) {
       M.f.toggle('Dia inteiro', 'allDay', a.allDay) + when + rep + M.f.area('Observações', 'notes', a.notes || '', 'rows="2"') + '</form>';
   }
   var c = a.clientId && M.client(a.clientId);
-  var svcs = svcOptions(a.proId), chosen = (a.items || []).map(function (i) { return i.serviceId; });
-  var custom = (a.items || []).filter(function (i) { return !i.serviceId || !M.svc(i.serviceId); });
+  var svcs = svcOptions(a.proId), chosen = (a.items || []).map(M.itemVal);
+  var custom = extraItems(a);
   return '<form data-f="ap-save" id="apf"><input type="hidden" name="type" value="cliente"><input type="hidden" name="clientId" value="' + esc(a.clientId || '') + '">' +
     '<div class="field"><label>Cliente</label><div id="ap-client">' + clientPickHtml(c, a) + '</div></div>' +
     proPick +
-    '<div class="field"><label>Serviços</label><div id="ap-svcs">' + (svcs.length ? M.f.pick('svc', svcs.map(function (s) { return { v: s.id, l: s.name, s: M.dur(s.dur) }; }), chosen, true) : '<p class="hint">Nenhum serviço cadastrado. <a href="#/servicos">Cadastrar serviços</a></p>') + '</div>' +
+    '<div class="field"><label>Serviços</label><div id="ap-svcs">' + (svcs.length ? M.f.pick('svc', M.svcOpts(svcs), chosen, true) : '<p class="hint">Nenhum serviço cadastrado. <a href="#/servicos">Cadastrar serviços</a></p>') + '</div>' +
     (custom.length ? '<p class="hint">Também: ' + esc(custom.map(function (i) { return i.name; }).join(', ')) + '</p>' : '') + '</div>' +
     when + '<div class="f2">' + M.f.money('Valor', 'price', a.priceOverride != null ? a.priceOverride : M.apptPrice(a), 'data-i="ap-price"') + M.f.select('Situação', 'status', [{ v: 'agendado', l: 'Agendado' }, { v: 'confirmado', l: 'Confirmado' }, { v: 'concluido', l: 'Concluído' }, { v: 'faltou', l: 'Faltou' }, { v: 'cancelado', l: 'Cancelado' }], a.status || 'agendado') + '</div>' +
     rep + M.f.area('Observações', 'notes', a.notes || '', 'rows="2" placeholder="Ex.: trazer foto de referência"') + '</form>';
 }
+function allVals() { return M.svcOpts(M.services(true)).map(function (o) { return o.v; }); }
+function extraItems(a) { var vals = allVals(); return (a.items || []).filter(function (i) { return !i.serviceId || vals.indexOf(M.itemVal(i)) < 0; }); }
 function clientPickHtml(c, a) {
   if (c) return '<div class="banner" style="margin:0">' + M.ava(c.name, '', 'sm') + '<span class="grow"><b>' + esc(c.name) + '</b><small>' + esc(M.fphone(c.phone) || 'sem telefone') + '</small></span><button type="button" class="btn sm soft" data-a="ap-cclear">Trocar</button></div>';
   if (a && a.clientName && !a.clientId) return '<div class="banner" style="margin:0">' + M.ava(a.clientName, '', 'sm') + '<span class="grow"><b>' + esc(a.clientName) + '</b><small>Sem cadastro</small></span><button type="button" class="btn sm soft" data-a="ap-cclear">Trocar</button></div>';
@@ -290,9 +296,9 @@ M.act['ap-cclear'] = function (el, e, s) { var f = s.find('#apf'); f.clientId.va
 function recalc(s, fromSvc) {
   var f = s.find('#apf'); if (!f || f.type.value === 'bloqueio') return;
   var ids = M.$$('[name=svc]:checked', f).map(function (x) { return x.value; });
-  var d = M.sum(ids, function (id) { var v = M.svc(id); return v ? v.dur : 0; }) || 0;
-  var p = M.sum(ids, function (id) { var v = M.svc(id); return v ? v.price : 0; });
-  var extra = (s.data.appt.items || []).filter(function (i) { return !i.serviceId || !M.svc(i.serviceId); });
+  var d = M.sum(ids, function (id) { var v = M.svcPick(id); return v ? v.dur : 0; }) || 0;
+  var p = M.sum(ids, function (id) { var v = M.svcPick(id); return v ? v.price : 0; });
+  var extra = extraItems(s.data.appt);
   d += M.sum(extra, function (i) { return i.dur; }); p += M.sum(extra, function (i) { return i.price; });
   if (d && f.start.value && !s.data.endDirty) f.end.value = M.hhmm(M.tmin(f.start.value) + d);
   if (fromSvc && !s.data.priceDirty) f.price.value = M.mval(p);
@@ -305,7 +311,7 @@ document.addEventListener('change', function (e) {
   if (el.name === 'svc') recalc(s, true);
   if (el.name === 'proId' && s.data.appt.type !== 'bloqueio') {
     var f = s.find('#apf'), chosen = M.$$('[name=svc]:checked', f).map(function (x) { return x.value; });
-    var svcs = svcOptions(el.value); s.find('#ap-svcs').innerHTML = svcs.length ? M.f.pick('svc', svcs.map(function (x) { return { v: x.id, l: x.name, s: M.dur(x.dur) }; }), chosen, true) : '';
+    var svcs = svcOptions(el.value); s.find('#ap-svcs').innerHTML = svcs.length ? M.f.pick('svc', M.svcOpts(svcs), chosen, true) : '';
     recalc(s, true);
   }
   if (el.name === 'allDay') { var f2 = s.find('#apf'); f2.start.disabled = f2.end.disabled = el.checked; }
@@ -363,8 +369,8 @@ M.forms['ap-save'] = function (f, d, s) {
     }
     if (cid) { var cl = M.client(cid); a.clientId = cid; a.clientName = cl.name; a.phone = cl.phone || ''; }
     var ids = d.svc || [];
-    var keep = (base.items || []).filter(function (i) { return !i.serviceId || !M.svc(i.serviceId); });
-    a.items = ids.map(function (id) { var v = M.svc(id), old = (base.items || []).filter(function (i) { return i.serviceId === id; })[0]; return { serviceId: id, name: v.name, price: old && s.data.priceDirty ? old.price : v.price, dur: v.dur }; }).concat(keep);
+    var keep = extraItems(base);
+    a.items = ids.map(function (id) { var v = M.svcPick(id), old = (base.items || []).filter(function (i) { return M.itemVal(i) === id; })[0]; if (old && s.data.priceDirty) v.price = old.price; return v; }).filter(Boolean).concat(keep);
     if (!a.items.length) return M.toast('Escolha pelo menos um serviço', true);
     var sum = M.apptPrice(a); a.priceOverride = Math.abs((d.price || 0) - sum) > 0.009 ? d.price : null;
     a.status = d.status || 'agendado';
@@ -380,6 +386,7 @@ M.forms['ap-save'] = function (f, d, s) {
   var go = function () {
     var saved = list.map(function (x) { return db.save('appt', x); });
     s.close();
+    if (base.requestId && M.requestScheduled) M.requestScheduled(base.requestId, saved[0]);
     M.toast(isB ? 'Horário bloqueado' : saved.length > 1 ? saved.length + ' agendamentos criados' : 'Agendamento salvo');
     if (M.cur.name === 'agenda') { st().date = saved[0].date; M.go('agenda/' + saved[0].date, true); }
     // oferece confirmação por WhatsApp para novo agendamento

@@ -14,7 +14,7 @@ var MON = M.MON = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set'
 var MONL = M.MONL = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 
 var esc = M.esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
-var pad = M.pad = function (n) { return String(n).padStart(2, '0'); };
+var pad = M.pad = function (n, w) { return String(n).padStart(w || 2, '0'); };
 M.brl = function (n) { return Number(n || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }); };
 M.brl0 = function (n) { n = Math.round(Number(n || 0)); return 'R$ ' + n.toLocaleString('pt-BR'); };
 M.num = function (v) {
@@ -276,14 +276,14 @@ M.DEFAULT_ANAMNESE = [
 M.DEFAULT_TERMO = 'Declaro que as informações acima são verdadeiras e que fui orientada sobre o procedimento, seus cuidados e possíveis reações. Autorizo a realização do atendimento.';
 M.DEFAULT_SETTINGS = {
   id: 'main',
-  salon: { name: 'Estúdio Mima Vasconcelos', whats: '', phone: '', address: '', instagram: '', city: '' },
+  salon: { name: 'Estúdio Mima Vasconcelos', whats: '11986278131', phone: '', address: 'Rua Refinaria Mataripe, 499 B · sala 8 · Vila Antonieta', instagram: '', city: 'São Paulo - SP' },
   hours: { 0: null, 1: ['09:00', '19:00'], 2: ['09:00', '19:00'], 3: ['09:00', '19:00'], 4: ['09:00', '19:00'], 5: ['09:00', '19:00'], 6: ['08:00', '17:00'] },
   step: 30,
   payments: [{ name: 'Pix', fee: 0 }, { name: 'Dinheiro', fee: 0 }, { name: 'Cartão de débito', fee: 1.5 }, { name: 'Cartão de crédito', fee: 3.5 }],
   closedDays: [], extraHolidays: [],
-  online: { enabled: true, bio: 'Cabelos, tratamentos e beleza com carinho e técnica. Escolha o serviço, o dia e o horário — sem cadastro.', minAdvance: 2, maxDays: 60, step: 30, autoConfirm: false, showPrices: true },
+  online: { enabled: true, mode: 'pedido', bio: 'Alisamentos, tratamentos, coloração e corte com produtos Brasoul. Escolha o serviço, sua preferência de dia e horário e a forma de pagamento — a Mima confirma com você pelo WhatsApp.', minAdvance: 2, maxDays: 60, step: 30, autoConfirm: false, showPrices: true, note: 'Valores a partir de, podendo ter alteração após avaliação.' },
   anamnese: M.DEFAULT_ANAMNESE, termo: M.DEFAULT_TERMO,
-  serviceCats: ['Cabelo', 'Química', 'Tratamentos', 'Coloração', 'Unhas', 'Sobrancelhas & Cílios', 'Estética'],
+  serviceCats: ['Alisamentos', 'Tratamentos', 'Coloração', 'Cortes', 'Outros'],
   expenseCats: ['Aluguel', 'Água', 'Energia', 'Internet/Telefone', 'Produtos/Fornecedores', 'Comissões', 'Salários/Vales', 'Marketing', 'Impostos/Taxas', 'Manutenção', 'Equipamentos', 'Outros'],
   productCats: ['Revenda', 'Uso profissional'],
   pin: '', showCancelled: false
@@ -302,7 +302,26 @@ M.pro = function (id) { return db.get('pro', id); };
 M.proColor = function (id) { var p = M.pro(id); return (p && p.color) || '#d39482'; };
 M.client = function (id) { return db.get('client', id); };
 M.svc = function (id) { return db.get('service', id); };
-M.services = function (all) { return db.list('service').filter(function (s) { return all || s.active !== false; }).slice().sort(M.by(function (s) { return (s.cat || '') + '|' + (s.sort || 0) + '|' + s.name; })); };
+M.services = function (all) { return db.list('service').filter(function (s) { return all || s.active !== false; }).slice().sort(M.by(function (s) { return (s.cat || '') + '|' + M.pad(s.sort || 0, 4) + '|' + s.name; })); };
+/* variações de preço (ex.: comprimento do cabelo) */
+M.svcVariants = function (s) { return ((s && s.variants) || []).filter(function (v) { return v && v.name; }); };
+M.svcMin = function (s) { var vs = M.svcVariants(s); return vs.length ? Math.min.apply(null, vs.map(function (v) { return +v.price || 0; })) : (+s.price || 0); };
+M.svcOpts = function (list) {
+  var out = [];
+  list.forEach(function (s) {
+    var vs = M.svcVariants(s);
+    if (!vs.length) out.push({ v: s.id, l: s.name, s: M.dur(s.dur), serviceId: s.id, name: s.name, price: +s.price || 0, dur: s.dur });
+    else vs.forEach(function (x) { out.push({ v: s.id + '::' + x.name, l: s.name + ' · ' + x.name, s: M.brl0(x.price), serviceId: s.id, variant: x.name, name: s.name + ' (' + x.name + ')', price: +x.price || 0, dur: +x.dur || s.dur }); });
+  });
+  return out;
+};
+M.svcPick = function (val) {
+  var p = String(val || '').split('::'), s = M.svc(p[0]); if (!s) return null;
+  if (p[1]) { var x = M.svcVariants(s).filter(function (v) { return v.name === p[1]; })[0]; if (x) return { serviceId: s.id, variant: x.name, name: s.name + ' (' + x.name + ')', price: +x.price || 0, dur: +x.dur || s.dur }; }
+  var vs = M.svcVariants(s); if (vs.length && !p[1]) { var v0 = vs[0]; return { serviceId: s.id, variant: v0.name, name: s.name + ' (' + v0.name + ')', price: +v0.price || 0, dur: +v0.dur || s.dur }; }
+  return { serviceId: s.id, name: s.name, price: +s.price || 0, dur: s.dur };
+};
+M.itemVal = function (i) { return (i.serviceId || '') + (i.variant ? '::' + i.variant : ''); };
 M.paymentNames = function () { return (M.cfg().payments || []).map(function (p) { return p.name; }); };
 M.payFee = function (name) { var p = (M.cfg().payments || []).filter(function (x) { return x.name === name; })[0]; return p ? Number(p.fee || 0) : 0; };
 M.ST = { agendado: 'Agendado', confirmado: 'Confirmado', concluido: 'Concluído', faltou: 'Faltou', cancelado: 'Cancelado' };
@@ -473,6 +492,7 @@ function parse() {
 }
 M.MENU = [
   { r: 'agenda', l: 'Agenda', i: 'agenda' },
+  { r: 'pedidos', l: 'Pedidos de agendamento', i: 'calchk' },
   { r: 'cobrancas', l: 'Cobranças', i: 'charge' },
   { r: 'comandas', l: 'Comandas', i: 'comanda' },
   { hr: 1 },
@@ -492,10 +512,12 @@ M.MENU = [
   { r: 'ajuda', l: 'Suporte / Ajuda', i: 'help' }
 ];
 M.TABS = [['agenda', 'Agenda', 'agenda'], ['clientes', 'Clientes', 'users'], ['comandas', 'Comandas', 'comanda'], ['financeiro', 'Caixa', 'chart'], ['_menu', 'Menu', 'menu']];
+M.newRequests = function () { return db.list('request').filter(function (r) { return r.status === 'novo'; }); };
 M.badges = function () {
   var td = M.today();
   return {
-    agenda: db.list('appt').filter(function (a) { return a.source === 'online' && !a.seen && a.status !== 'cancelado' && a.date >= td; }).length,
+    agenda: db.list('appt').filter(function (a) { return a.source === 'online' && !a.seen && a.status !== 'cancelado' && a.date >= td; }).length + M.newRequests().length,
+    pedidos: M.newRequests().length,
     comandas: db.list('comanda').filter(function (c) { return c.status === 'aberta'; }).length,
     cobrancas: db.list('charge').filter(function (c) { return c.status !== 'pago' && c.due && c.due < td; }).length
   };

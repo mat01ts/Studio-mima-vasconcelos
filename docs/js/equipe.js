@@ -114,7 +114,7 @@ M.act['po-del'] = function (el, e, s) {
 };
 
 /* ================= MENSAGENS PRÉ-DEFINIDAS ================= */
-M.VARS = [['primeiro_nome', 'Primeiro nome'], ['cliente', 'Nome completo'], ['data', 'Data'], ['hora', 'Hora'], ['servicos', 'Serviços'], ['profissional', 'Profissional'], ['valor', 'Valor'], ['descricao', 'Descrição'], ['salao', 'Nome do salão'], ['endereco', 'Endereço'], ['link', 'Link de agendamento']];
+M.VARS = [['primeiro_nome', 'Primeiro nome'], ['cliente', 'Nome completo'], ['data', 'Data'], ['hora', 'Hora'], ['servicos', 'Serviços'], ['profissional', 'Profissional'], ['valor', 'Valor'], ['descricao', 'Descrição'], ['salao', 'Nome do salão'], ['endereco', 'Endereço'], ['link', 'Link do catálogo'], ['preferencia', 'Preferência do pedido'], ['pagamento', 'Forma de pagamento']];
 M.DEFAULT_TEMPLATES = [
   { key: 'confirmacao', title: 'Confirmação de agendamento', sort: 1, text: 'Olá, {primeiro_nome}! ✨ Aqui é do {salao}.\n\nSeu horário está confirmado:\n🗓 {data} às {hora}\n💇‍♀️ {servicos}\n👩 Com {profissional}\n\nQualquer imprevisto, é só avisar por aqui. Até lá! 💕' },
   { key: 'lembrete', title: 'Lembrete (véspera)', sort: 2, text: 'Oi, {primeiro_nome}! 🌸 Passando para lembrar do seu horário amanhã, {data} às {hora} ({servicos}) com {profissional}.\n\nPodemos confirmar? Responda SIM 💕' },
@@ -122,7 +122,9 @@ M.DEFAULT_TEMPLATES = [
   { key: 'aniversario', title: 'Feliz aniversário', sort: 4, text: 'Feliz aniversário, {primeiro_nome}! 🎂✨\n\nToda a equipe do {salao} deseja um ano lindo, cheio de saúde e brilho pra você. Tem um mimo te esperando no seu próximo horário! 💕' },
   { key: 'cobranca', title: 'Cobrança amigável', sort: 5, text: 'Oi, {primeiro_nome}! Tudo bem? 🌸\n\nPassando para lembrar do valor em aberto de {valor} ({descricao}). Pode ser pago por Pix ou no seu próximo horário.\n\nQualquer dúvida estou à disposição! 💕' },
   { key: 'saudade', title: 'Sentimos sua falta', sort: 6, text: 'Oi, {primeiro_nome}! Estamos com saudade de você aqui no {salao} 💕\n\nQue tal reservar um horário para cuidar de você? É rapidinho pelo link: {link}' },
-  { key: 'link', title: 'Link de agendamento', sort: 7, text: 'Agende seu horário no {salao} de forma rápida, sem cadastro ✨\n{link}' },
+  { key: 'link', title: 'Link do catálogo', sort: 7, text: 'Veja o catálogo do {salao} com fotos e valores e faça seu pré-agendamento ✨\n{link}' },
+  { key: 'saudacao', title: 'Mensagem automática (saudação do WhatsApp)', sort: 0, text: 'Olá! ✨ Seja bem-vinda ao {salao} 💕\n\nVeja nosso catálogo com fotos e valores e faça seu pré-agendamento em 1 minutinho — escolha o serviço, o dia de preferência e a forma de pagamento:\n👉 {link}\n\nAssim que receber seu pedido, a Mima te responde por aqui para confirmar o horário. 🌸' },
+  { key: 'pedido', title: 'Resposta ao pré-agendamento', sort: 0.5, text: 'Olá, {primeiro_nome}! ✨ Aqui é a Mima, do {salao}.\n\nRecebi seu pedido de *{servicos}* ({preferencia}, pagamento: {pagamento}). Vou conferir a agenda e já te passo o melhor horário, tá? 💕' },
   { key: 'pos_quimica', title: 'Cuidados pós-química', sort: 8, text: '{primeiro_nome}, seguem os cuidados para o seu tratamento durar muito mais: ✨\n\n• Aguarde 72h para lavar\n• Não prenda o cabelo nem use grampos nesse período\n• Use shampoo sem sal e sem sulfato\n• Hidrate semanalmente\n\nQualquer dúvida, me chama! 💕' }
 ];
 M.route('mensagens', {
@@ -150,7 +152,7 @@ function tpForm(t) {
     foot: '<button class="btn line" data-a="sh-close">Cancelar</button><button class="btn pri" data-a="tp-save">Salvar</button>' });
   s.data.tp = t; prev(s);
 }
-function prev(s) { var ta = s.find('#tp-text'); s.find('#tp-prev').textContent = M.fill(ta.value, { cliente: 'Ana Paula Souza', primeiro_nome: 'Ana', data: M.dlong(M.addDays(M.today(), 1)), hora: '14:00', servicos: 'Aminoplastia', profissional: 'Mima', valor: 'R$ 250,00', descricao: 'Comanda #12' }); }
+function prev(s) { var ta = s.find('#tp-text'); s.find('#tp-prev').textContent = M.fill(ta.value, { cliente: 'Ana Paula Souza', primeiro_nome: 'Ana', data: M.dlong(M.addDays(M.today(), 1)), hora: '14:00', servicos: 'Aminoplastia', profissional: 'Mima', valor: 'R$ 250,00', descricao: 'Comanda #12', preferencia: 'sex, 12/12 · tarde', pagamento: 'Pix' }); }
 M.inputs['tp-prev'] = function (el, e, s) { prev(s); };
 M.act['tp-var'] = function (el, e, s) {
   var ta = s.find('#tp-text'), v = '{' + el.dataset.v + '}', a = ta.selectionStart || ta.value.length, b = ta.selectionEnd || a;

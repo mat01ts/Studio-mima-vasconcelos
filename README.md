@@ -8,26 +8,40 @@ Funciona direto no navegador e pode ser instalado na tela inicial do celular com
 
 | Área | Funções |
 |---|---|
+| **Pedidos de agendamento** | Pré-agendamentos feitos pelas clientes no catálogo: serviço e comprimento, dia e período de preferência, forma de pagamento e observações sobre o cabelo. Botão de WhatsApp com resposta pronta e botão **Agendar**, que cria a ficha da cliente e abre a agenda já preenchida, com o primeiro horário livre. |
 | **Agenda** | Visão diária por profissional, faixa da semana, chips Todas / Mima / Lorena, toque num horário livre para agendar. Calendário **Semanal / Mensal** com **Visão Contador** e **Visão Nomes**. Bloqueios de horário, repetição de agendamentos, aniversariantes, busca, lembretes de amanhã pelo WhatsApp e feriados nacionais calculados. |
 | **Cobranças** | Valores em aberto (fiado), pagamento parcial, cobrança pelo WhatsApp e histórico. |
 | **Comandas** | Abertas a partir do agendamento ou avulsas. Serviços, produtos (baixa no estoque), pacotes, desconto, várias formas de pagamento e taxa de cartão. Ao fechar, o que faltar vira cobrança. Recibo pelo WhatsApp. Reabrir desfaz tudo. |
 | **Msgs Pré-definidas** | Confirmação, lembrete, agradecimento, aniversário, cobrança, "saudade", link de agendamento e pós-química, com variáveis como {cliente}, {data}, {hora} e {servicos}. |
 | **Clientes & Anamnese** | Ficha com histórico, comandas, pacotes e cobranças. Anamnese capilar configurável, com alertas (alergias etc.) e termo assinado com o dedo na tela. Filtros (aniversariantes, com débito, sumidas, novas), importação de contatos e exportação em CSV. |
-| **Serviços & Pacotes** | Categorias, duração, preço "a partir de", comissão por serviço, custo e serviços visíveis online. Pacotes com sessões e validade, controle de saldo por cliente. |
+| **Serviços & Pacotes** | Catálogo do Studio já cadastrado (Progressiva ácida, Progressiva formol, Cristalização, Botox, Tratamento com vapor de ozônio, Moreno iluminado e Corte) com fotos, descrição e **preço por comprimento** (Curto, Médio, Longo, Super longo). O valor do comprimento escolhido vai para a agenda e a comanda. Foto e fotos de resultado podem ser trocadas pelo celular. Pacotes com sessões e validade. |
 | **Produtos & Estoque** | Revenda e uso profissional, estoque mínimo, entradas, saídas e ajustes. A entrada pode lançar a despesa automaticamente. |
 | **Despesas** | Por mês e categoria, pagas ou a pagar, repetição mensal e vales para profissionais. |
 | **Profissionais & Comissão** | Cor, horários próprios, intervalo, serviços que faz, % de comissão em serviços e em produtos. Extrato de comissão, saldo (gerado − pago − vales) e pagamento. |
-| **Sua Página & Link Online** | Página pública `#agendar` onde a cliente escolhe serviço, profissional, dia e horário sem cadastro. Link, QR Code (com download em PNG), antecedência mínima e confirmação automática. |
+| **Sua Página & Link Online** | Link e QR Code do catálogo da cliente, mais o texto pronto da **mensagem automática do WhatsApp Business**, com o passo a passo para ativar. |
+| **Área da cliente** (`#agendar`) | Catálogo com fotos na paleta do estúdio, detalhe de cada serviço com resultados e preços por comprimento e pré-agendamento em 3 passos, sem cadastro. Ao terminar, a cliente manda o pedido no WhatsApp da Mima com um toque. Na **Minha área** ela acompanha o status (aguardando, em conversa, agendado) e salva o horário confirmado na agenda do celular. |
 | **Relatórios** | **Performance** (faturamento, atendimentos, ticket médio, ocupação, faltas, top serviços, profissionais e produtos), **Resumo Financeiro** (entradas − taxas − despesas = lucro, extrato e CSV) e **Melhores Clientes**. |
 | **Configurações** | Dados do salão, horários, dias fechados e feriados extras, formas de pagamento e taxas, anamnese, categorias, PIN, backup e restauração. |
 | **Suporte / Ajuda** | Perguntas frequentes. |
 
+## Como funciona o pré-agendamento
+
+1. **Mensagem automática.** A cliente manda "bom dia" no WhatsApp. A mensagem de saudação do WhatsApp Business responde com o link do catálogo. O texto pronto e o passo a passo ficam em **Sua Página & Link Online**.
+2. **Pedido.** No catálogo, a cliente escolhe:
+   - o serviço e o comprimento do cabelo;
+   - o dia e o período (ou horário) de preferência, ou "combinar pelo WhatsApp";
+   - a forma de pagamento.
+
+   Depois envia o pedido e toca em **Enviar pedido no WhatsApp**.
+3. **Conversa.** O pedido aparece para a Mima em **Pedidos de agendamento**, com aviso na agenda. O botão de WhatsApp abre a conversa com uma resposta pronta, e o pedido fica "em conversa".
+4. **Agendamento.** Combinado o horário, a Mima toca em **Agendar**: a ficha da cliente é criada e o agendamento abre já preenchido. A cliente vê "Agendado" com dia e hora na **Minha área**.
+
 ## Como usar agora (modo local)
 
 1. Abra o `docs/index.html` publicado. Veja "Publicar no GitHub Pages" abaixo.
-2. Na primeira tela, escolha:
+2. Na primeira tela, escolha (os dois já vêm com o catálogo do Studio):
    - **Ver com dados de exemplo**: carrega clientes, agenda e financeiro fictícios para explorar o app. Dá para apagar depois em Configurações → "Apagar dados de exemplo".
-   - **Começar do zero**: já vem com as profissionais Mima e Lorena e 20 serviços com preços sugeridos. Revise os valores.
+   - **Começar do zero**: já vem com as profissionais Mima e Lorena, os 7 serviços do catálogo (fotos e preços por comprimento) e as mensagens prontas.
 3. No modo local, os dados ficam **só neste aparelho** (IndexedDB do navegador). Faça backup em Configurações → Backup.
 
 ## Instalar no celular
@@ -52,7 +66,7 @@ O modo local serve para uma pessoa num aparelho só. Para Mima e Lorena usarem a
    - a tabela `staff`, com quem pode entrar;
    - as regras de segurança;
    - a sincronização em tempo real;
-   - as funções `public_agenda` e `public_book`, usadas pela página pública.
+   - as funções `public_agenda`, `public_request`, `public_my` e `public_cancel`, usadas pela área da cliente.
 3. Em **Authentication → Users → Add user**, crie o login (e-mail e senha) de cada pessoa.
 4. De volta ao SQL Editor, cadastre a equipe:
 
@@ -88,9 +102,11 @@ O modo local serve para uma pessoa num aparelho só. Para Mima e Lorena usarem a
 ## Segurança
 
 - A chave `anon` do Supabase **pode** ficar no `config.js`: ela é pública por natureza. A proteção vem das regras RLS do `schema.sql`. Sem login cadastrado em `staff`, ninguém lê nem grava nada.
-- A página pública só consegue chamar `public_agenda` e `public_book`:
-  - **`public_agenda`** devolve somente nome do salão, horários, serviços online e os horários ocupados, **sem nomes de clientes**.
-  - **`public_book`** confere de novo expediente, intervalo, feriados, folgas, antecedência e conflito de horário, com trava contra duplo agendamento. Também limita os pedidos: até 3 em aberto por telefone e até 40 por hora no total.
+- A área da cliente só consegue chamar quatro funções:
+  - **`public_agenda`** devolve o catálogo, os horários de funcionamento e os horários ocupados, **sem nomes de clientes**.
+  - **`public_request`** grava o pré-agendamento. Os preços são **recalculados no servidor**, não pelo que o navegador manda. Também limita os pedidos: até 3 em aberto por telefone e até 40 por hora no total.
+  - **`public_my`** devolve o status de um pedido para quem tem o código secreto dele. Esse código é gerado na hora do pedido e fica só no celular da cliente.
+  - **`public_cancel`** deixa a cliente cancelar o próprio pedido enquanto ele não foi agendado.
 - **Nunca** coloque a chave `service_role` no app.
 - O PIN de bloqueio (Configurações) protege o app aberto no aparelho e é guardado como hash SHA-256.
 - O app usa Content-Security-Policy: só carrega scripts próprios e só conecta ao Supabase.
@@ -105,10 +121,10 @@ docs/                  ← o app (publicado pelo GitHub Pages)
   js/config.js         ← liga o modo nuvem (Supabase)
   js/store.js          ← dados: local (IndexedDB) ou nuvem (Supabase)
   js/core.js           ← utilidades, menu, folhas, formulários
-  js/agenda.js, clientes.js, financeiro.js, catalogo.js,
+  js/agenda.js, clientes.js, financeiro.js, catalogo.js, pedidos.js,
      equipe.js, relatorios.js, ajustes.js, publico.js, main.js
   fonts/               ← Montserrat e Mrs Saint Delafield (licença OFL)
-  img/                 ← ícones do app e imagem de compartilhamento
+  img/                 ← ícones do app, imagem de compartilhamento e fotos do catálogo (img/servicos/)
 supabase/schema.sql    ← banco de dados da nuvem
 ```
 

@@ -159,7 +159,7 @@ M.act['bk-wipe'] = function () {
 M.act['cf-demo'] = function () {
   M.confirm('Apagar os dados de exemplo (clientes, agendamentos, comandas, cobranças, despesas e produtos marcados como exemplo)? Suas configurações, serviços e profissionais continuam.', { ok: 'Apagar exemplos', danger: true }).then(function (ok) {
     if (!ok) return; var n = 0;
-    ['client', 'appt', 'comanda', 'charge', 'expense', 'product', 'stockmove', 'clientpkg', 'payout'].forEach(function (k) { n += db.removeWhere(k, function (x) { return x.demo; }); });
+    ['client', 'appt', 'comanda', 'charge', 'expense', 'product', 'stockmove', 'clientpkg', 'payout', 'request'].forEach(function (k) { n += db.removeWhere(k, function (x) { return x.demo; }); });
     M.toast(n + ' registros de exemplo apagados'); M.go('agenda');
   });
 };
@@ -181,21 +181,27 @@ M.route('pagina', {
   title: 'Sua Página & Link',
   render: function () {
     var c = M.cfg(), o = c.online, link = M.publicLink(), mk = M.mkey(M.today());
-    var on = db.list('appt').filter(function (a) { return a.source === 'online'; }), onM = on.filter(function (a) { return M.mkey(a.createdAt || a.date) === mk; });
+    var on = db.list('request'), onM = on.filter(function (a) { return M.mkey(a.createdAt || M.today()) === mk; }), novos = M.newRequests().length;
+    var greet = M.greetingText();
     var svcOn = M.services().filter(function (s) { return s.online !== false; }).length, proOn = M.pros().filter(function (p) { return p.online !== false; }).length;
-    return (db.cloud ? '' : '<div class="banner gold"><span class="li-ic gold">' + IC.alert + '</span><span class="grow"><b>Modo local: só demonstração</b><small>Os agendamentos feitos pelo link ficam neste aparelho. Ative a nuvem para receber das clientes.</small></span></div>') +
-      '<div class="cl-hero"><div class="caps gold-c">Seu link de agendamento</div><div style="font-weight:600;margin:10px 0 4px;word-break:break-all;font-size:14px">' + esc(link) + '</div>' +
-      '<div class="btns"><button class="btn sm pri" data-a="pg-copy">' + IC.copy + 'Copiar</button><button class="btn sm line" data-a="pg-share">' + IC.share + 'Compartilhar</button><a class="btn sm line" href="#agendar" target="_blank" rel="noopener">' + IC.eye + 'Ver página</a></div></div>' +
-      '<div class="kpis mt">' + M.kpi('Status', o.enabled ? '<span class="ok-t">No ar</span>' : '<span class="bad-t">Pausada</span>') + M.kpi('Agend. online no mês', onM.length, on.length + ' no total') + '</div>' +
+    return (db.cloud ? '' : '<div class="banner gold"><span class="li-ic gold">' + IC.alert + '</span><span class="grow"><b>Modo local: só demonstração</b><small>Os pedidos feitos pelo link ficam neste aparelho. Ative a nuvem para receber das clientes.</small></span></div>') +
+      '<div class="cl-hero"><div class="caps gold-c">Seu catálogo e pré-agendamento</div><div style="font-weight:600;margin:10px 0 4px;word-break:break-all;font-size:14px">' + esc(link) + '</div>' +
+      '<div class="btns"><button class="btn sm pri" data-a="pg-copy">' + IC.copy + 'Copiar</button><button class="btn sm line" data-a="pg-share">' + IC.share + 'Compartilhar</button><a class="btn sm line" href="#agendar" target="_blank" rel="noopener">' + IC.eye + 'Ver como cliente</a></div></div>' +
+      '<div class="kpis mt">' + M.kpi('Status', o.enabled ? '<span class="ok-t">No ar</span>' : '<span class="bad-t">Pausada</span>') + M.kpi('Pedidos no mês', onM.length, novos ? '<a href="#/pedidos">' + novos + ' novo(s)</a>' : on.length + ' no total') + '</div>' +
+      M.sec('Mensagem automática do WhatsApp', 'saudação') + '<div class="card pad"><p class="small muted" style="margin:0 0 10px">Quando a cliente mandar “bom dia”, “boa tarde” ou qualquer mensagem, o WhatsApp Business responde sozinho com o link do catálogo e do pré-agendamento.</p>' +
+      '<div class="wa-preview">' + esc(greet) + '</div>' +
+      '<div class="btns mt"><button class="btn sm pri" data-a="pg-greet-copy">' + IC.copy + 'Copiar mensagem</button><a class="btn sm line" href="#/mensagens">' + IC.edit + 'Editar texto</a></div>' +
+      '<ol class="steps-list"><li>Abra o <b>WhatsApp Business</b> › <b>Ferramentas comerciais</b>.</li><li>Toque em <b>Mensagem de saudação</b> e ative.</li><li>Apague o texto e <b>cole</b> a mensagem copiada.</li><li>Em <b>Destinatários</b>, escolha <b>Todos</b> (ou “Todos fora da lista de contatos”) e salve.</li><li>Opcional: repita em <b>Mensagem de ausência</b> para responder fora do horário.</li></ol>' +
+      '<p class="hint">Dica: em <b>Ferramentas comerciais › Perfil</b>, coloque o link também no campo “Site” — ele aparece no perfil do salão.</p></div>' +
       M.sec('QR Code', 'para imprimir no balcão') + '<div class="card pad center"><div id="qr" style="display:inline-block;padding:10px;background:#fff;border-radius:12px"></div><div class="btns mt" style="justify-content:center"><button class="btn sm line" data-a="pg-qr">' + IC.download + 'Baixar QR Code</button></div></div>' +
       M.sec('Configurações da página') + '<form data-f="pg-save" class="card pad">' +
-      M.f.toggle('Página ativa (aceitando agendamentos)', 'enabled', o.enabled) +
-      M.f.toggle('Confirmar automaticamente', 'autoConfirm', o.autoConfirm, 'Desligado: o pedido chega como “Agendado” para você confirmar') +
+      M.f.toggle('Catálogo ativo (aceitando pré-agendamentos)', 'enabled', o.enabled) +
       M.f.toggle('Mostrar preços', 'showPrices', o.showPrices) +
       M.f.area('Apresentação', 'bio', o.bio, 'rows="3"') +
+      M.f.text('Aviso no rodapé do catálogo', 'note', o.note || '', 'placeholder="Ex.: Valores a partir de, podendo ter alteração após avaliação."') +
       '<div class="f3">' + M.f.number('Antecedência mínima (h)', 'minAdvance', o.minAdvance, 'min="0" step="1"') + M.f.number('Agenda aberta (dias)', 'maxDays', o.maxDays, 'min="1" max="180" step="1"') + M.f.select('Horários a cada', 'step', [{ v: 15, l: '15 min' }, { v: 30, l: '30 min' }, { v: 60, l: '1 hora' }], o.step) + '</div>' +
       '<button class="btn pri block">Salvar</button></form>' +
-      M.sec('O que aparece') + '<div class="list"><a class="li" href="#/servicos"><span class="li-ic">' + IC.sparkle + '</span><span class="li-b"><b>' + svcOn + ' serviço(s) no link</b><small>Escolha em Serviços › “Aparece na página online”</small></span>' + M.chev + '</a><a class="li" href="#/equipe"><span class="li-ic">' + IC.team + '</span><span class="li-b"><b>' + proOn + ' profissional(is) no link</b><small>Escolha em Profissionais</small></span>' + M.chev + '</a><a class="li" href="#/mensagens"><span class="li-ic">' + IC.chat + '</span><span class="li-b"><b>Mensagem com o link</b><small>Modelo pronto em Msgs Pré-definidas</small></span>' + M.chev + '</a></div>';
+      M.sec('O que aparece') + '<div class="list"><a class="li" href="#/servicos"><span class="li-ic">' + IC.sparkle + '</span><span class="li-b"><b>' + svcOn + ' serviço(s) no catálogo</b><small>Fotos, preços e comprimentos em Serviços & Pacotes</small></span>' + M.chev + '</a><a class="li" href="#/equipe"><span class="li-ic">' + IC.team + '</span><span class="li-b"><b>' + proOn + ' profissional(is) no link</b><small>Escolha em Profissionais</small></span>' + M.chev + '</a><a class="li" href="#/mensagens"><span class="li-ic">' + IC.chat + '</span><span class="li-b"><b>Mensagem com o link</b><small>Modelo pronto em Msgs Pré-definidas</small></span>' + M.chev + '</a></div>';
   },
   after: function () {
     var el = M.$('#qr'); if (!el) return;
@@ -203,6 +209,8 @@ M.route('pagina', {
   }
 });
 M.act['pg-copy'] = function () { M.copy(M.publicLink()); };
+M.greetingText = function () { var t = db.list('template').filter(function (x) { return x.key === 'saudacao'; })[0] || M.DEFAULT_TEMPLATES.filter(function (x) { return x.key === 'saudacao'; })[0]; return M.fill(t.text, {}); };
+M.act['pg-greet-copy'] = function () { M.copy(M.greetingText()); };
 M.act['pg-share'] = function () { var t = db.list('template').filter(function (x) { return x.key === 'link'; })[0]; M.share(M.cfg().salon.name, M.fill(t ? t.text : 'Agende pelo link: {link}'), M.publicLink()); };
 M.act['pg-qr'] = function () {
   loadQr().then(function () {
@@ -215,7 +223,7 @@ M.act['pg-qr'] = function () {
   });
 };
 M.forms['pg-save'] = function (f, d) {
-  M.saveCfg({ online: Object.assign({}, M.cfg().online, { enabled: !!d.enabled, autoConfirm: !!d.autoConfirm, showPrices: !!d.showPrices, bio: d.bio, minAdvance: Math.max(0, d.minAdvance || 0), maxDays: Math.min(180, Math.max(1, d.maxDays || 60)), step: +d.step || 30 }) });
+  M.saveCfg({ online: Object.assign({}, M.cfg().online, { enabled: !!d.enabled, showPrices: !!d.showPrices, bio: d.bio, note: d.note || '', minAdvance: Math.max(0, d.minAdvance || 0), maxDays: Math.min(180, Math.max(1, d.maxDays || 60)), step: +d.step || 30 }) });
   M.toast('Página atualizada');
 };
 
@@ -227,7 +235,7 @@ var FAQ = [
   ['Como funciona a comissão?', 'Cada profissional tem um percentual padrão (em Profissionais). Um serviço pode ter percentual próprio (em Serviços). A comissão é calculada quando a comanda é fechada e aparece em <b>Profissionais › Comissões</b>, onde você registra o pagamento.'],
   ['Como vendo um pacote?', 'Cadastre o pacote em <b>Serviços & Pacotes › Pacotes</b>. Na ficha da cliente, toque em <b>Pacotes › Vender pacote</b> e feche a comanda. Nas próximas visitas, a sessão é descontada automaticamente.'],
   ['Como mando lembretes?', 'No menu <b>⋮</b> da Agenda ou em <b>Msgs Pré-definidas</b>, abra <b>Lembretes de amanhã</b> e toque em Enviar em cada cliente. O WhatsApp abre com a mensagem pronta.'],
-  ['As clientes podem agendar sozinhas?', 'Sim, pelo link em <b>Sua Página & Link Online</b>. Os pedidos aparecem na agenda com a etiqueta NOVO e um aviso para confirmar. Para funcionar com as clientes, o app precisa estar no modo nuvem.'],
+  ['Como funciona o pré-agendamento?', 'A cliente abre o catálogo pelo link (ou pela mensagem automática do WhatsApp), escolhe o serviço e o comprimento, a preferência de dia e horário e a forma de pagamento. O pedido aparece em <b>Pedidos de agendamento</b>; você conversa com ela pelo WhatsApp e toca em <b>Agendar</b> para marcar na agenda. Ela acompanha tudo na <b>Minha área</b>. Para receber pedidos de outras pessoas, o app precisa estar no modo nuvem.'],
   ['Onde ficam meus dados?', 'No modo local, ficam só neste aparelho: faça backup em Configurações. No modo nuvem, ficam no banco do salão (Supabase) e sincronizam entre os celulares.'],
   ['Como instalo no celular?', 'iPhone: Safari › Compartilhar › Adicionar à Tela de Início. Android: Chrome › ⋮ › Instalar app.']
 ];

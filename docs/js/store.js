@@ -9,7 +9,7 @@
   'use strict';
   var cfg = window.MIMA_CONFIG || {};
   var CLOUD = !!(cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY);
-  var KINDS = ['settings', 'pro', 'service', 'package', 'clientpkg', 'client', 'appt', 'comanda', 'charge', 'product', 'stockmove', 'expense', 'payout', 'template'];
+  var KINDS = ['settings', 'pro', 'service', 'package', 'clientpkg', 'client', 'appt', 'comanda', 'charge', 'product', 'stockmove', 'expense', 'payout', 'template', 'request'];
   var data = {}, idx = {}, listeners = [];
   function reset() { KINDS.forEach(function (k) { data[k] = []; idx[k] = new Map(); }); }
   reset();
@@ -289,12 +289,17 @@
       if (!CLOUD) return cache.all().then(function (rows) { loadInto(rows); return null; });
       return loadSupabase().then(function () { return client().rpc('public_agenda'); }).then(function (r) { if (r.error) throw new Error(r.error.message); return r.data; });
     },
-    publicBook: function (payload) {
-      if (!CLOUD) return Promise.resolve(null);
-      return client().rpc('public_book', { p: payload }).then(function (r) {
-        if (r.error) { var e = new Error(r.error.message); e.code = /ocupado|conflito/i.test(r.error.message) ? 'taken' : /limite/i.test(r.error.message) ? 'limit' : 'fail'; throw e; }
+    publicRequest: function (payload) {
+      return client().rpc('public_request', { p: payload }).then(function (r) {
+        if (r.error) { var e = new Error(r.error.message); e.code = /limite/i.test(r.error.message) ? 'limit' : 'fail'; throw e; }
         return r.data;
       });
+    },
+    publicMy: function (tokens) {
+      return loadSupabase().then(function () { return client().rpc('public_my', { tokens: tokens }); }).then(function (r) { if (r.error) throw new Error(r.error.message); return r.data || []; });
+    },
+    publicCancel: function (token) {
+      return client().rpc('public_cancel', { token: token }).then(function (r) { if (r.error) throw new Error(r.error.message); return r.data; });
     }
   };
 

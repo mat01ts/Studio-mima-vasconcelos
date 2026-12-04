@@ -133,10 +133,12 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------------
--- 5. Página pública de agendamento (#agendar) — sem login
+-- 5. Área da cliente (#agendar): catálogo e pré-agendamento — sem login
 -- ---------------------------------------------------------------------
+create index if not exists records_request_token on public.records ((data->>'token')) where kind = 'request';
+drop function if exists public.public_book(json);  -- versão antiga (reserva direta)
 
--- Dados necessários para montar a página: só o que é público.
+-- Dados do catálogo: só o que é público.
 create or replace function public.public_agenda() returns json
 language plpgsql stable security definer set search_path = public as $$
 declare
@@ -154,8 +156,12 @@ begin
       'instagram', coalesce(s #>> '{salon,instagram}', ''),
       'city',      coalesce(s #>> '{salon,city}', '')
     ),
-    'online', coalesce(s -> 'online', '{}'::jsonb),
-    'hours',  s -> 'hours',
+    'online',   coalesce(s -> 'online', '{}'::jsonb),
+    'hours',    s -> 'hours',
+    'cats',     coalesce(s -> 'serviceCats', '[]'::jsonb),
+    'payments', coalesce((
+      select jsonb_agg(x ->> 'name') from jsonb_array_elements(coalesce(s -> 'payments', '[]'::jsonb)) x where coalesce(x ->> 'name', '') <> ''
+    ), '[]'::jsonb),
     'closedDays', coalesce((
       select jsonb_agg(x ->> 'date') from jsonb_array_elements(coalesce(s -> 'closedDays', '[]'::jsonb)) x
     ), '[]'::jsonb),
@@ -164,7 +170,7 @@ begin
         'id', r.id, 'name', r.data ->> 'name', 'role', r.data ->> 'role', 'color', r.data ->> 'color',
         'hours', r.data -> 'hours', 'breakStart', r.data ->> 'breakStart', 'breakEnd', r.data ->> 'breakEnd',
         'services', coalesce(r.data -> 'services', '[]'::jsonb), 'off', coalesce(r.data -> 'off', '[]'::jsonb)
-      ) order by coalesce((r.data ->> 'order')::numeric, 0), r.data ->> 'name')
+      ) order by coalesce((r.data ->> 'sort')::numeric, 0), r.data ->> 'name')
       from public.records r
       where r.kind = 'pro'
         and coalesce((r.data ->> 'active')::boolean, true)
@@ -174,14 +180,17 @@ begin
       select jsonb_agg(jsonb_build_object(
         'id', r.id, 'name', r.data ->> 'name', 'cat', r.data ->> 'cat',
         'price', coalesce((r.data ->> 'price')::numeric, 0), 'dur', coalesce((r.data ->> 'dur')::int, 30),
-        'priceFrom', coalesce((r.data ->> 'priceFrom')::boolean, false), 'desc', r.data ->> 'desc'
-      ) order by r.data ->> 'cat', r.data ->> 'name')
+        'priceFrom', coalesce((r.data ->> 'priceFrom')::boolean, false), 'finish', coalesce((r.data ->> 'finish')::boolean, false),
+        'desc', r.data ->> 'desc', 'note', r.data ->> 'note', 'sort', coalesce((r.data ->> 'sort')::numeric, 0),
+        'variants', coalesce(r.data -> 'variants', '[]'::jsonb),
+        'photo', coalesce(r.data ->> 'photo', ''), 'gallery', coalesce(r.data -> 'gallery', '[]'::jsonb)
+      ) order by r.data ->> 'cat', coalesce((r.data ->> 'sort')::numeric, 0), r.data ->> 'name')
       from public.records r
       where r.kind = 'service'
         and coalesce((r.data ->> 'active')::boolean, true)
         and coalesce((r.data ->> 'online')::boolean, true)
     ), '[]'::jsonb),
-    -- horários ocupados: só profissional, dia e hora (nada de nomes)
+    -- horários ocupados (para sugerir horários livres): só profissional, dia e hora — nada de nomes
     'busy', coalesce((
       select jsonb_agg(jsonb_build_object('proId', r.data ->> 'proId', 'date', r.data ->> 'date',
                                           'start', r.data ->> 'start', 'end', r.data ->> 'end'))
@@ -193,160 +202,137 @@ begin
   );
 end $$;
 
--- Cria o agendamento pedido pela cliente.
--- p = { proId, date 'YYYY-MM-DD', start 'HH:MM', services [ids], name, phone, note }
-create or replace function public.public_book(p json) returns json
+-- Pré-agendamento enviado pela cliente. Não reserva horário: vira um pedido
+-- (kind 'request') que a Mima responde pelo WhatsApp e marca na agenda.
+-- p = { name, phone, items [{serviceId, variant}], proId?, date?, time?, period?, payment, notes? }
+create or replace function public.public_request(p json) returns json
 language plpgsql volatile security definer set search_path = public as $$
 declare
   s        jsonb;
   o        jsonb;
-  pro      jsonb;
-  hrs      jsonb;
-  sv       record;
+  it       jsonb;
+  sv       jsonb;
+  vr       jsonb;
   items    jsonb := '[]'::jsonb;
-  dur      int := 0;
   v_phone  text := regexp_replace(coalesce(p ->> 'phone', ''), '\D', '', 'g');
   nm       text := btrim(coalesce(p ->> 'name', ''));
-  note     text := left(btrim(coalesce(p ->> 'note', '')), 500);
-  pro_id   text := p ->> 'proId';
+  note     text := left(btrim(coalesce(p ->> 'notes', '')), 500);
+  pay      text := left(btrim(coalesce(p ->> 'payment', '')), 40);
+  pro_id   text := nullif(p ->> 'proId', '');
+  v_date   text := coalesce(p ->> 'date', '');
+  v_time   text := coalesce(p ->> 'time', '');
+  v_period text := coalesce(p ->> 'period', '');
   d        date;
-  t0       int := public.mima_tmin(p ->> 'start');
-  t1       int;
-  dow      int;
   today    date := (now() at time zone public.mima_tz())::date;
-  slot_ts  timestamptz;
-  cid      text;
-  cname    text;
-  aid      text := public.mima_uid();
+  rid      text := public.mima_uid();
+  tok      text := replace(gen_random_uuid()::text, '-', '') || substr(replace(gen_random_uuid()::text, '-', ''), 1, 8);
   nowtxt   text := to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"');
-  svc_ids  jsonb := coalesce((p -> 'services')::jsonb, '[]'::jsonb);
+  arr      jsonb := coalesce((p -> 'items')::jsonb, '[]'::jsonb);
 begin
   select data into s from public.records where kind = 'settings' and id = 'main';
   s := coalesce(s, '{}'::jsonb);
   o := coalesce(s -> 'online', '{}'::jsonb);
-  if not coalesce((o ->> 'enabled')::boolean, true) then
-    raise exception 'Agenda online pausada';
-  end if;
+  if not coalesce((o ->> 'enabled')::boolean, true) then raise exception 'Catálogo pausado'; end if;
 
-  -- validações básicas
+  -- validações
   if length(nm) < 3 or length(nm) > 80 then raise exception 'Nome inválido'; end if;
   if length(v_phone) not between 10 and 13 then raise exception 'WhatsApp inválido'; end if;
-  if t0 is null then raise exception 'Horário inválido'; end if;
-  begin
-    d := (p ->> 'date')::date;
-  exception when others then
-    raise exception 'Data inválida';
-  end;
-  if d < today or d > today + least(180, coalesce((o ->> 'maxDays')::int, 60)) then
-    raise exception 'Data fora do período liberado';
+  if pay = '' then raise exception 'Escolha a forma de pagamento'; end if;
+  if jsonb_typeof(arr) <> 'array' or jsonb_array_length(arr) = 0 or jsonb_array_length(arr) > 8 then raise exception 'Escolha os serviços'; end if;
+  if v_period not in ('', 'manha', 'tarde', 'noite', 'qualquer') then raise exception 'Período inválido'; end if;
+  if v_time <> '' and v_time !~ '^\d{2}:\d{2}$' then raise exception 'Horário inválido'; end if;
+  if v_date <> '' then
+    begin d := v_date::date; exception when others then raise exception 'Data inválida'; end;
+    if d < today or d > today + least(180, coalesce((o ->> 'maxDays')::int, 60)) then raise exception 'Data fora do período liberado'; end if;
+    v_date := d::text;
+  else
+    v_time := ''; v_period := '';
   end if;
-  if jsonb_typeof(svc_ids) <> 'array' or jsonb_array_length(svc_ids) = 0 or jsonb_array_length(svc_ids) > 8 then
-    raise exception 'Escolha os serviços';
-  end if;
+  if pro_id is not null and not exists (
+    select 1 from public.records r where r.kind = 'pro' and r.id = pro_id
+      and coalesce((r.data ->> 'active')::boolean, true) and coalesce((r.data ->> 'online')::boolean, true)
+  ) then pro_id := null; end if;
 
-  -- limites contra abuso: 3 pedidos abertos por telefone, 40 pedidos por hora no total
+  -- limites contra abuso: 3 pedidos em aberto por telefone, 40 por hora no total
   insert into public.public_hits (phone) values (v_phone);
   delete from public.public_hits where at < now() - interval '2 days';
   if (select count(*) from public.public_hits where at > now() - interval '1 hour') > 40 then
     raise exception 'Muitos pedidos agora (limite). Tente mais tarde';
   end if;
   if (select count(*) from public.records r
-      where r.kind = 'appt' and r.data ->> 'source' = 'online'
-        and regexp_replace(coalesce(r.data ->> 'phone', ''), '\D', '', 'g') = v_phone
-        and r.data ->> 'date' >= today::text
-        and coalesce(r.data ->> 'status', '') in ('agendado')) >= 3 then
+      where r.kind = 'request' and r.data ->> 'phone' = v_phone
+        and coalesce(r.data ->> 'status', '') in ('novo', 'conversando')) >= 3 then
     raise exception 'Limite de pedidos em aberto';
   end if;
 
-  -- profissional
-  select data into pro from public.records where kind = 'pro' and id = pro_id;
-  if pro is null or not coalesce((pro ->> 'active')::boolean, true) or not coalesce((pro ->> 'online')::boolean, true) then
-    raise exception 'Profissional indisponível';
-  end if;
-
-  -- serviços (na ordem escolhida)
-  for sv in
-    select r.id, r.data, e.ord
-    from jsonb_array_elements_text(svc_ids) with ordinality e(sid, ord)
-    join public.records r on r.kind = 'service' and r.id = e.sid
-    where coalesce((r.data ->> 'active')::boolean, true) and coalesce((r.data ->> 'online')::boolean, true)
-    order by e.ord
-  loop
-    if jsonb_array_length(coalesce(pro -> 'services', '[]'::jsonb)) > 0 and not (pro -> 'services') ? sv.id then
-      raise exception 'Profissional não faz este serviço';
+  -- serviços e valores conferidos aqui (não confia no preço enviado pelo navegador)
+  for it in select value from jsonb_array_elements(arr) loop
+    select r.data into sv from public.records r
+    where r.kind = 'service' and r.id = (it ->> 'serviceId')
+      and coalesce((r.data ->> 'active')::boolean, true) and coalesce((r.data ->> 'online')::boolean, true);
+    if sv is null then raise exception 'Serviço indisponível'; end if;
+    vr := null;
+    if jsonb_array_length(coalesce(sv -> 'variants', '[]'::jsonb)) > 0 then
+      select x into vr from jsonb_array_elements(sv -> 'variants') x where x ->> 'name' = (it ->> 'variant') limit 1;
+      if vr is null then raise exception 'Escolha o comprimento'; end if;
     end if;
     items := items || jsonb_build_array(jsonb_build_object(
-      'serviceId', sv.id, 'name', sv.data ->> 'name',
-      'price', coalesce((sv.data ->> 'price')::numeric, 0), 'dur', coalesce((sv.data ->> 'dur')::int, 30)));
-    dur := dur + coalesce((sv.data ->> 'dur')::int, 30);
+      'serviceId', it ->> 'serviceId',
+      'variant', coalesce(vr ->> 'name', ''),
+      'name', (sv ->> 'name') || case when vr is null then '' else ' (' || (vr ->> 'name') || ')' end,
+      'price', coalesce((vr ->> 'price')::numeric, (sv ->> 'price')::numeric, 0),
+      'dur', coalesce(nullif(vr ->> 'dur', '')::int, (sv ->> 'dur')::int, 30)));
   end loop;
-  if jsonb_array_length(items) <> jsonb_array_length(svc_ids) then raise exception 'Serviço indisponível'; end if;
-  if dur <= 0 then dur := 30; end if;
-  t1 := t0 + dur;
 
-  -- dia e expediente
-  if exists (select 1 from jsonb_array_elements(coalesce(s -> 'closedDays', '[]'::jsonb)) x where x ->> 'date' = d::text)
-     or coalesce(pro -> 'off', '[]'::jsonb) ? d::text then
-    raise exception 'Dia fechado';
-  end if;
-  dow := extract(dow from d)::int;
-  if jsonb_typeof(pro -> 'hours') = 'object' and (pro -> 'hours') ? dow::text then
-    hrs := pro -> 'hours' -> dow::text;
-  else
-    hrs := s -> 'hours' -> dow::text;
-  end if;
-  if hrs is null or jsonb_typeof(hrs) <> 'array' or coalesce(hrs ->> 0, '') = '' or coalesce(hrs ->> 1, '') = '' then
-    raise exception 'Fora do expediente';
-  end if;
-  if t0 < public.mima_tmin(hrs ->> 0) or t1 > public.mima_tmin(hrs ->> 1) then
-    raise exception 'Fora do expediente';
-  end if;
-  if coalesce(pro ->> 'breakStart', '') <> '' and coalesce(pro ->> 'breakEnd', '') <> ''
-     and t0 < public.mima_tmin(pro ->> 'breakEnd') and public.mima_tmin(pro ->> 'breakStart') < t1 then
-    raise exception 'Horário ocupado (intervalo)';
-  end if;
-  slot_ts := ((d::text || ' ' || public.mima_hhmm(t0))::timestamp) at time zone public.mima_tz();
-  if slot_ts < now() + make_interval(hours => coalesce((o ->> 'minAdvance')::int, 0)) then
-    raise exception 'Horário ocupado (antecedência mínima)';
-  end if;
+  insert into public.records (kind, id, data) values ('request', rid, jsonb_build_object(
+    'id', rid, 'token', tok, 'status', 'novo', 'name', nm, 'phone', v_phone, 'items', items,
+    'proId', pro_id, 'date', v_date, 'time', v_time, 'period', v_period, 'payment', pay, 'notes', note,
+    'source', 'online', 'createdAt', nowtxt, 'updatedAt', nowtxt));
 
-  -- trava por profissional + dia para não haver dois pedidos no mesmo horário
-  perform pg_advisory_xact_lock(hashtext('mima:' || pro_id || ':' || d::text));
-  if exists (
-    select 1 from public.records r
-    where r.kind = 'appt' and r.data ->> 'proId' = pro_id and r.data ->> 'date' = d::text
-      and coalesce(r.data ->> 'status', '') not in ('cancelado', 'faltou')
-      and t0 < public.mima_tmin(r.data ->> 'end') and public.mima_tmin(r.data ->> 'start') < t1
-  ) then
-    raise exception 'Horário ocupado';
-  end if;
+  return json_build_object('id', rid, 'token', tok);
+end $$;
 
-  -- cliente: reaproveita pelo telefone ou cria
-  select r.id, r.data ->> 'name' into cid, cname from public.records r
-  where r.kind = 'client' and regexp_replace(coalesce(r.data ->> 'phone', ''), '\D', '', 'g') = v_phone
-  order by r.updated_at desc limit 1;
-  if cid is null then
-    cid := public.mima_uid();
-    cname := nm;
-    insert into public.records (kind, id, data) values ('client', cid, jsonb_build_object(
-      'id', cid, 'name', nm, 'phone', v_phone, 'origin', 'Agendamento online',
-      'createdAt', nowtxt, 'updatedAt', nowtxt));
-  end if;
+-- "Minha área": status dos pedidos feitos neste aparelho (cada pedido tem um token secreto)
+create or replace function public.public_my(tokens text[]) returns json
+language sql stable security definer set search_path = public as $$
+  select coalesce(json_agg(json_build_object(
+    'token', r.data ->> 'token',
+    'status', r.data ->> 'status',
+    'appt', case when a.data is not null and coalesce(a.data ->> 'status', '') not in ('cancelado', 'faltou') then
+      json_build_object('date', a.data ->> 'date', 'start', a.data ->> 'start', 'end', a.data ->> 'end',
+                        'proName', split_part(coalesce(pr.data ->> 'name', ''), ' ', 1)) end
+  )), '[]'::json)
+  from public.records r
+  left join public.records a  on a.kind = 'appt' and a.id = r.data ->> 'apptId'
+  left join public.records pr on pr.kind = 'pro'  and pr.id = a.data ->> 'proId'
+  where r.kind = 'request'
+    and coalesce(array_length(tokens, 1), 0) between 1 and 30
+    and r.data ->> 'token' = any (tokens)
+    and length(r.data ->> 'token') >= 20
+$$;
 
-  insert into public.records (kind, id, data) values ('appt', aid, jsonb_build_object(
-    'id', aid, 'type', 'cliente', 'proId', pro_id, 'clientId', cid, 'clientName', cname, 'phone', v_phone,
-    'items', items, 'date', d::text, 'start', public.mima_hhmm(t0), 'end', public.mima_hhmm(t1),
-    'status', case when coalesce((o ->> 'autoConfirm')::boolean, false) then 'confirmado' else 'agendado' end,
-    'source', 'online', 'seen', false, 'notes', note, 'bookedAs', nm,
-    'createdAt', nowtxt, 'updatedAt', nowtxt));
-
-  return json_build_object('id', aid, 'date', d, 'start', public.mima_hhmm(t0), 'end', public.mima_hhmm(t1));
+-- A cliente cancela o próprio pedido (só enquanto não foi agendado)
+create or replace function public.public_cancel(token text) returns boolean
+language plpgsql volatile security definer set search_path = public as $$
+declare n int;
+begin
+  if length(coalesce(token, '')) < 20 then return false; end if;
+  update public.records
+     set data = data || jsonb_build_object('status', 'cancelado', 'canceledByClient', true,
+                                           'updatedAt', to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
+   where kind = 'request' and data ->> 'token' = token and data ->> 'status' in ('novo', 'conversando');
+  get diagnostics n = row_count;
+  return n > 0;
 end $$;
 
 revoke all on function public.public_agenda() from public;
-revoke all on function public.public_book(json) from public;
+revoke all on function public.public_request(json) from public;
+revoke all on function public.public_my(text[]) from public;
+revoke all on function public.public_cancel(text) from public;
 grant execute on function public.public_agenda() to anon, authenticated;
-grant execute on function public.public_book(json) to anon, authenticated;
+grant execute on function public.public_request(json) to anon, authenticated;
+grant execute on function public.public_my(text[]) to anon, authenticated;
+grant execute on function public.public_cancel(text) to anon, authenticated;
 
 -- ---------------------------------------------------------------------
 -- 6. Equipe — edite e rode as linhas abaixo depois de criar os usuários

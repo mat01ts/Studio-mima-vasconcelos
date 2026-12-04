@@ -147,7 +147,7 @@ function addBody(tab, q) {
   var tabs = '<div class="seg full" style="margin-bottom:12px">' + [['servico', 'Serviços'], ['produto', 'Produtos'], ['pacote', 'Pacotes']].map(function (t) { return '<button class="' + (tab === t[0] ? 'on' : '') + '" data-a="ci-tab" data-v="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>';
   if (tab === 'servico') {
     var list = M.services().filter(function (s) { return M.match(q, [s.name, s.cat]); });
-    out = list.map(function (s) { var cp = c && pkgWithBalance(c.clientId, s.id); return '<button class="li" data-a="ci-pick" data-t="servico" data-id="' + esc(s.id) + '"><span class="li-ic">' + IC.sparkle + '</span><span class="li-b"><b>' + esc(s.name) + '</b><small>' + esc(s.cat || '') + ' · ' + M.dur(s.dur) + (cp ? ' · tem pacote' : '') + '</small></span><span class="li-r"><b>' + M.brl(s.price) + '</b></span></button>'; }).join('');
+    out = M.svcOpts(list).map(function (o) { var cp = c && pkgWithBalance(c.clientId, o.serviceId); return '<button class="li" data-a="ci-pick" data-t="servico" data-id="' + esc(o.v) + '"><span class="li-ic">' + IC.sparkle + '</span><span class="li-b"><b>' + esc(o.name) + '</b><small>' + esc((M.svc(o.serviceId) || {}).cat || '') + ' · ' + M.dur(o.dur) + (cp ? ' · tem pacote' : '') + '</small></span><span class="li-r"><b>' + M.brl(o.price) + '</b></span></button>'; }).join('');
   } else if (tab === 'produto') {
     var ps = db.list('product').filter(function (p) { return p.active !== false && M.match(q, [p.name, p.brand]); }).sort(M.alpha);
     out = ps.map(function (p) { return '<button class="li" data-a="ci-pick" data-t="produto" data-id="' + esc(p.id) + '"><span class="li-ic gold">' + IC.bag + '</span><span class="li-b"><b>' + esc(p.name) + '</b><small>' + esc(p.brand || '') + ' · estoque ' + (p.stock || 0) + '</small></span><span class="li-r"><b>' + M.brl(p.price) + '</b></span></button>'; }).join('');
@@ -162,7 +162,7 @@ M.act['ci-tab'] = function (el, e, s) { s.data.tab = el.dataset.v; s.data.q = ''
 M.inputs['ci-q'] = function (el, e, s) { s.data.q = el.value; var html = addBody(s.data.tab, el.value); var tmp = document.createElement('div'); tmp.innerHTML = html; s.find('.list').innerHTML = tmp.querySelector('.list').innerHTML; };
 M.act['ci-pick'] = function (el, e, s) {
   var c = curCmd(), t = el.dataset.t, id = el.dataset.id, item;
-  if (t === 'servico') { var v = M.svc(id); item = { type: 'servico', refId: id, name: v.name, qty: 1, price: v.price, proId: c.proId }; }
+  if (t === 'servico') { var v = M.svcPick(id); id = v.serviceId; item = { type: 'servico', refId: v.serviceId, variant: v.variant || '', name: v.name, qty: 1, price: v.price, proId: c.proId }; }
   else if (t === 'produto') {
     var p = db.get('product', id), ex = (c.items || []).filter(function (i) { return i.type === 'produto' && i.refId === id; })[0];
     if (ex) { saveCmd({ items: c.items.map(function (i) { return i === ex ? Object.assign({}, i, { qty: i.qty + 1 }) : i; }) }); s.close(); M.toast(p.name + ' (+1)'); return; }
