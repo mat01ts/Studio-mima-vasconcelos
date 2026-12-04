@@ -440,6 +440,56 @@ M.download = function (name, content, type) {
   var b = new Blob([content], { type: type || 'application/octet-stream' }), u = URL.createObjectURL(b), a = document.createElement('a');
   a.href = u; a.download = name; document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(u); a.remove(); }, 500);
 };
+/* ---------------- criptografia (PIN e backup) ---------------- */
+var subtle = window.crypto && crypto.subtle, enc = window.TextEncoder ? new TextEncoder() : null;
+function b64(buf) { var s = '', a = new Uint8Array(buf); for (var i = 0; i < a.length; i++) s += String.fromCharCode(a[i]); return btoa(s); }
+function unb64(t) { var s = atob(t), a = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; }
+function rand(n) { var a = new Uint8Array(n); crypto.getRandomValues(a); return a; }
+M.canCrypt = !!(subtle && enc);
+function pbkdf2(pw, salt, iter, usage) {
+  return subtle.importKey('raw', enc.encode(pw), 'PBKDF2', false, ['deriveBits', 'deriveKey']).then(function (k) {
+    var alg = { name: 'PBKDF2', salt: salt, iterations: iter, hash: 'SHA-256' };
+    return usage ? subtle.deriveKey(alg, k, { name: 'AES-GCM', length: 256 }, false, usage) : subtle.deriveBits(alg, k, 256);
+  });
+}
+var PIN_ITER = 210000, BK_ITER = 250000;
+// "p2$sal$hash": PBKDF2 com sal aleatório por aparelho
+M.pinHash = function (pin) {
+  var salt = rand(16);
+  return pbkdf2('mima|' + pin, salt, PIN_ITER).then(function (bits) { return 'p2$' + b64(salt) + '$' + b64(bits); });
+};
+M.pinCheck = function (pin, stored) {
+  stored = stored || '';
+  if (stored.indexOf('p2$') === 0) {
+    var parts = stored.split('$');
+    return pbkdf2('mima|' + pin, unb64(parts[1]), PIN_ITER).then(function (bits) { return b64(bits) === parts[2]; });
+  }
+  // PIN antigo (SHA-256 simples): confere e já converte para o formato novo
+  return subtle.digest('SHA-256', enc.encode('mima|' + pin)).then(function (b) {
+    var hex = Array.prototype.map.call(new Uint8Array(b), function (x) { return x.toString(16).padStart(2, '0'); }).join('');
+    if (hex !== stored) return false;
+    return M.pinHash(pin).then(function (h) { M.saveCfg({ pin: h }); return true; });
+  });
+};
+M.encryptJSON = function (obj, pw) {
+  var salt = rand(16), iv = rand(12);
+  return pbkdf2(pw, salt, BK_ITER, ['encrypt']).then(function (key) { return subtle.encrypt({ name: 'AES-GCM', iv: iv }, key, enc.encode(JSON.stringify(obj))); })
+    .then(function (ct) { return { app: 'mima-vasconcelos', enc: 'AES-GCM/PBKDF2-SHA256', iter: BK_ITER, salt: b64(salt), iv: b64(iv), ct: b64(ct), exportedAt: obj.exportedAt }; });
+};
+M.decryptJSON = function (env, pw) {
+  return pbkdf2(pw, unb64(env.salt), +env.iter || BK_ITER, ['decrypt']).then(function (key) { return subtle.decrypt({ name: 'AES-GCM', iv: unb64(env.iv) }, key, unb64(env.ct)); })
+    .then(function (pt) { return JSON.parse(new TextDecoder().decode(pt)); }, function () { throw new Error('Senha incorreta ou arquivo danificado.'); });
+};
+// pede uma senha numa folha; resolve com a senha ou null se cancelar
+M.askPassword = function (o) {
+  return new Promise(function (res) {
+    var s = M.sheet({ title: o.title, body: '<form data-f="ask-pw">' + (o.text ? '<p class="muted" style="margin-top:0">' + esc(o.text) + '</p>' : '') +
+      M.f.text('Senha', 'p1', '', 'type="password" autocomplete="' + (o.confirm ? 'new-password' : 'current-password') + '" autofocus') +
+      (o.confirm ? M.f.text('Repita a senha', 'p2', '', 'type="password" autocomplete="new-password"') : '') +
+      '<p class="err" data-err></p><button class="btn pri block">' + esc(o.ok || 'Continuar') + '</button></form>', onClose: function (v) { res(typeof v === 'string' ? v : null); } });
+    s.data.askPw = o;
+  });
+};
 /* escolha de mensagem pronta e envio */
 M.sendTemplate = function (phone, ctx, prefer, after) {
   var ts = db.list('template').slice().sort(M.by('sort'));
@@ -452,6 +502,12 @@ M.sendTemplate = function (phone, ctx, prefer, after) {
 
 /* ---------------- eventos (delegação) ---------------- */
 M.act = {}; M.forms = {}; M.inputs = {}; M.changes = {};
+M.forms['ask-pw'] = function (f, d, s) {
+  var o = s.data.askPw, err = f.querySelector('[data-err]');
+  if ((d.p1 || '').length < (o.min || 1)) { err.textContent = 'Use pelo menos ' + (o.min || 1) + ' caracteres.'; return; }
+  if (o.confirm && d.p1 !== d.p2) { err.textContent = 'As senhas não conferem.'; return; }
+  s.close(d.p1);
+};
 document.addEventListener('click', function (e) {
   var el = e.target.closest('[data-a]'); if (!el || el.disabled) return;
   var fn = M.act[el.dataset.a]; if (!fn) return;
@@ -503,13 +559,13 @@ M.MENU = [
   { r: 'cobrancas', l: 'Cobranças', i: 'charge' },
   { r: 'comandas', l: 'Comandas', i: 'comanda' },
   { hr: 1 },
-  { r: 'mensagens', l: 'Msgs Pré-definidas', i: 'chat' },
+  { r: 'mensagens', l: 'Msgs Pré-definidas', i: 'chat', admin: 1 },
   { r: 'clientes', l: 'Clientes & Anamnese', i: 'users' },
-  { r: 'servicos', l: 'Serviços & Pacotes', i: 'sparkle' },
+  { r: 'servicos', l: 'Serviços & Pacotes', i: 'sparkle', admin: 1 },
   { r: 'produtos', l: 'Produtos & Estoque', i: 'bag' },
   { r: 'despesas', l: 'Despesas', i: 'wallet', admin: 1 },
   { r: 'equipe', l: 'Profissionais & Comissão', i: 'team', admin: 1 },
-  { r: 'pagina', l: 'Sua Página & Link Online', i: 'link', isNew: 1 },
+  { r: 'pagina', l: 'Sua Página & Link Online', i: 'link', isNew: 1, admin: 1 },
   { sec: 'Relatórios', admin: 1 },
   { r: 'performance', l: 'Performance', i: 'gauge', admin: 1 },
   { r: 'financeiro', l: 'Resumo Financeiro', i: 'chart', admin: 1 },

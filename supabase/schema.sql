@@ -45,6 +45,7 @@ create table if not exists public.public_hits (
   phone text,
   at    timestamptz not null default now()
 );
+alter table public.public_hits add column if not exists ip text;
 create index if not exists public_hits_at on public.public_hits (at);
 
 -- ---------------------------------------------------------------------
@@ -59,7 +60,31 @@ create or replace function public.mima_is_staff() returns boolean
 language sql stable security definer set search_path = public as $$ select public.mima_role() is not null $$;
 
 create or replace function public.mima_is_admin() returns boolean
-language sql stable security definer set search_path = public as $$ select public.mima_role() = 'admin' $$;
+language sql stable security definer set search_path = public as $$ select coalesce(public.mima_role() = 'admin', false) $$;
+
+create or replace function public.mima_pro_id() returns text
+language sql stable security definer set search_path = public as $$
+  select pro_id from public.staff where lower(email) = lower(coalesce(auth.jwt() ->> 'email', '')) limit 1
+$$;
+
+-- O que a profissional (não administradora) pode gravar: o dia a dia do salão.
+-- Configurações, catálogo, pacotes, mensagens e cadastro da equipe são só da administradora;
+-- a profissional só pode editar o próprio cadastro (kind 'pro' com o id dela).
+create or replace function public.mima_can_write(k text, rid text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select public.mima_is_admin()
+      or (public.mima_is_staff() and (
+            k in ('client', 'appt', 'comanda', 'charge', 'clientpkg', 'product', 'stockmove', 'request')
+         or (k = 'pro' and rid = public.mima_pro_id())))
+$$;
+
+-- IP de quem chamou (repassado pelo Supabase nos cabeçalhos da requisição)
+create or replace function public.mima_client_ip() returns text
+language sql stable as $$
+  select nullif(btrim(split_part(coalesce(
+    nullif(current_setting('request.headers', true), '')::json ->> 'cf-connecting-ip',
+    nullif(current_setting('request.headers', true), '')::json ->> 'x-forwarded-for', ''), ',', 1)), '')
+$$;
 
 -- 'HH:MM' → minutos do dia
 create or replace function public.mima_tmin(t text) returns int
@@ -100,12 +125,12 @@ drop policy if exists records_delete on public.records;
 create policy records_select on public.records for select to authenticated
   using (public.mima_is_admin() or (public.mima_is_staff() and kind not in ('expense', 'payout')));
 create policy records_insert on public.records for insert to authenticated
-  with check (public.mima_is_admin() or (public.mima_is_staff() and kind not in ('expense', 'payout')));
+  with check (public.mima_can_write(kind, id));
 create policy records_update on public.records for update to authenticated
-  using (public.mima_is_admin() or (public.mima_is_staff() and kind not in ('expense', 'payout')))
-  with check (public.mima_is_admin() or (public.mima_is_staff() and kind not in ('expense', 'payout')));
+  using (public.mima_can_write(kind, id))
+  with check (public.mima_can_write(kind, id));
 create policy records_delete on public.records for delete to authenticated
-  using (public.mima_is_admin() or (public.mima_is_staff() and kind not in ('expense', 'payout')));
+  using (public.mima_is_admin() or (kind <> 'pro' and public.mima_can_write(kind, id)));
 
 -- Cada pessoa só enxerga a própria linha em staff.
 -- (Cadastre e altere a equipe pelo Table Editor ou pelo SQL Editor do Supabase.)
@@ -218,6 +243,7 @@ declare
   vr       jsonb;
   items    jsonb := '[]'::jsonb;
   v_phone  text := regexp_replace(coalesce(p ->> 'phone', ''), '\D', '', 'g');
+  v_ip     text := public.mima_client_ip();
   nm       text := btrim(coalesce(p ->> 'name', ''));
   note     text := left(btrim(coalesce(p ->> 'notes', '')), 500);
   pay      text := left(btrim(coalesce(p ->> 'payment', '')), 40);
@@ -256,9 +282,13 @@ begin
       and coalesce((r.data ->> 'active')::boolean, true) and coalesce((r.data ->> 'online')::boolean, true)
   ) then pro_id := null; end if;
 
-  -- limites contra abuso: 3 pedidos em aberto por telefone, 40 por hora no total
-  insert into public.public_hits (phone) values (v_phone);
+  -- limites contra abuso: 5 pedidos por hora do mesmo aparelho/rede (IP),
+  -- 3 pedidos em aberto por telefone e 40 por hora no total
+  insert into public.public_hits (phone, ip) values (v_phone, v_ip);
   delete from public.public_hits where at < now() - interval '2 days';
+  if v_ip is not null and (select count(*) from public.public_hits where ip = v_ip and at > now() - interval '1 hour') > 5 then
+    raise exception 'Muitos pedidos seguidos (limite). Tente mais tarde';
+  end if;
   if (select count(*) from public.public_hits where at > now() - interval '1 hour') > 40 then
     raise exception 'Muitos pedidos agora (limite). Tente mais tarde';
   end if;
@@ -338,10 +368,69 @@ grant execute on function public.public_my(text[]) to anon, authenticated;
 grant execute on function public.public_cancel(text) to anon, authenticated;
 
 -- ---------------------------------------------------------------------
--- 6. Equipe — edite e rode as linhas abaixo depois de criar os usuários
---    em Authentication → Users (Add user → e-mail e senha).
+-- 6. Primeiro acesso e equipe — tudo pelo próprio app
+--    1) A Mima abre o app e toca em "Criar conta": a PRIMEIRA conta criada
+--       vira administradora (só funciona enquanto não existe nenhuma).
+--    2) Em Profissionais, ela informa o e-mail de cada profissional; a pessoa
+--       cria a própria conta com esse e-mail e já entra com acesso.
 -- ---------------------------------------------------------------------
--- insert into public.staff (email, pro_id, role, name) values
---   ('mima@exemplo.com',   'mima',   'admin',        'Mima Vasconcelos'),
---   ('lorena@exemplo.com', 'lorena', 'profissional', 'Lorena')
--- on conflict (email) do update set pro_id = excluded.pro_id, role = excluded.role, name = excluded.name;
+create or replace function public.mima_setup_status() returns json
+language sql stable security definer set search_path = public as $$
+  select json_build_object('ready', true, 'hasAdmin', exists (select 1 from public.staff where role = 'admin'))
+$$;
+
+create or replace function public.mima_claim_admin(p_name text) returns boolean
+language plpgsql volatile security definer set search_path = public as $$
+declare em text := lower(coalesce(auth.jwt() ->> 'email', ''));
+begin
+  if em = '' then return false; end if;
+  lock table public.staff in exclusive mode;
+  if exists (select 1 from public.staff where role = 'admin') then return false; end if;
+  insert into public.staff (email, pro_id, role, name) values (em, 'mima', 'admin', left(btrim(coalesce(p_name, '')), 80))
+  on conflict (email) do update set role = 'admin', pro_id = coalesce(public.staff.pro_id, 'mima');
+  return true;
+end $$;
+
+create or replace function public.mima_staff_list() returns json
+language sql stable security definer set search_path = public as $$
+  select case when public.mima_is_admin() then coalesce((
+    select json_agg(json_build_object('email', email, 'proId', pro_id, 'role', role, 'name', name) order by role, email)
+    from public.staff), '[]'::json) end
+$$;
+
+-- Dá (ou atualiza) o acesso de uma pessoa da equipe. Só administradora.
+create or replace function public.mima_staff_set(p_email text, p_pro_id text, p_role text, p_name text) returns boolean
+language plpgsql volatile security definer set search_path = public as $$
+declare em text := lower(btrim(coalesce(p_email, '')));
+begin
+  if not public.mima_is_admin() then raise exception 'Só a administradora pode alterar a equipe'; end if;
+  if em !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then raise exception 'E-mail inválido'; end if;
+  if p_role not in ('admin', 'profissional') then raise exception 'Papel inválido'; end if;
+  if em = lower(coalesce(auth.jwt() ->> 'email', '')) and p_role <> 'admin' then raise exception 'Você não pode tirar o seu próprio acesso de administradora'; end if;
+  -- um e-mail por profissional
+  delete from public.staff where pro_id = p_pro_id and email <> em and role <> 'admin';
+  insert into public.staff (email, pro_id, role, name) values (em, nullif(p_pro_id, ''), p_role, left(btrim(coalesce(p_name, '')), 80))
+  on conflict (email) do update set pro_id = excluded.pro_id, role = excluded.role, name = excluded.name;
+  return true;
+end $$;
+
+create or replace function public.mima_staff_remove(p_email text) returns boolean
+language plpgsql volatile security definer set search_path = public as $$
+declare em text := lower(btrim(coalesce(p_email, '')));
+begin
+  if not public.mima_is_admin() then raise exception 'Só a administradora pode alterar a equipe'; end if;
+  if em = lower(coalesce(auth.jwt() ->> 'email', '')) then raise exception 'Você não pode remover o seu próprio acesso'; end if;
+  delete from public.staff where email = em;
+  return found;
+end $$;
+
+revoke all on function public.mima_setup_status() from public;
+revoke all on function public.mima_claim_admin(text) from public;
+revoke all on function public.mima_staff_list() from public;
+revoke all on function public.mima_staff_set(text, text, text, text) from public;
+revoke all on function public.mima_staff_remove(text) from public;
+grant execute on function public.mima_setup_status() to anon, authenticated;
+grant execute on function public.mima_claim_admin(text) to authenticated;
+grant execute on function public.mima_staff_list() to authenticated;
+grant execute on function public.mima_staff_set(text, text, text, text) to authenticated;
+grant execute on function public.mima_staff_remove(text) to authenticated;

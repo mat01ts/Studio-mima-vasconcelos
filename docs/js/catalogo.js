@@ -9,7 +9,7 @@ var DURS = [15, 20, 30, 40, 45, 50, 60, 75, 90, 105, 120, 150, 180, 210, 240, 30
 /* ================= SERVIÇOS ================= */
 function svcTab() { return M.state.svTab || 'servicos'; }
 M.route('servicos', {
-  title: 'Serviços & Pacotes', fab: 'sv-fab',
+  title: 'Serviços & Pacotes', fab: 'sv-fab', admin: true,
   render: function () {
     var t = svcTab();
     var seg = '<div class="seg full" style="margin-bottom:14px"><button class="' + (t === 'servicos' ? 'on' : '') + '" data-a="sv-tab" data-v="servicos">Serviços</button><button class="' + (t === 'pacotes' ? 'on' : '') + '" data-a="sv-tab" data-v="pacotes">Pacotes</button><button class="' + (t === 'vendidos' ? 'on' : '') + '" data-a="sv-tab" data-v="vendidos">Vendidos</button></div>';

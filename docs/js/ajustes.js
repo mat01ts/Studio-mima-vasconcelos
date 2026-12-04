@@ -113,9 +113,9 @@ M.act['cats-save'] = function (el, e, s) {
 M.act['cf-pin'] = function () {
   var c = M.cfg();
   M.sheet({ title: c.pin ? 'Senha de bloqueio' : 'Criar senha de bloqueio', body: '<form data-f="pin-save">' + M.f.text('Novo PIN (4 dígitos)', 'pin', '', 'type="password" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" autocomplete="new-password"') + M.f.text('Repita o PIN', 'pin2', '', 'type="password" inputmode="numeric" maxlength="4" autocomplete="new-password"') +
-    '<p class="hint">O app pede o PIN ao abrir. Atenção: o PIN protege a tela, mas quem tem o aparelho desbloqueado e conhecimento técnico ainda consegue ler os dados locais.</p><div class="btns mt">' + (c.pin ? '<button type="button" class="btn danger" data-a="pin-off">Desativar</button>' : '') + '<button class="btn pri">Salvar PIN</button></div></form>' });
+    '<p class="hint">O app pede o PIN ao abrir e trava por alguns minutos depois de 5 tentativas erradas. Atenção: o PIN protege a tela, mas quem tem o aparelho desbloqueado e conhecimento técnico ainda consegue ler os dados locais.</p><div class="btns mt">' + (c.pin ? '<button type="button" class="btn danger" data-a="pin-off">Desativar</button>' : '') + '<button class="btn pri">Salvar PIN</button></div></form>' });
 };
-M.forms['pin-save'] = function (f, d, s) { if (!/^\d{4}$/.test(d.pin)) return M.toast('Use exatamente 4 números', true); if (d.pin !== d.pin2) return M.toast('Os PINs não conferem', true); M.hashPin(d.pin).then(function (h) { M.saveCfg({ pin: h }); sessionStorage.setItem('mima-unlocked', '1'); s.close(); M.toast('PIN ativado'); }); };
+M.forms['pin-save'] = function (f, d, s) { if (!/^\d{4}$/.test(d.pin)) return M.toast('Use exatamente 4 números', true); if (d.pin !== d.pin2) return M.toast('Os PINs não conferem', true); if (!M.canCrypt) return M.toast('Este navegador não suporta o PIN seguro', true); M.ls('mima-pinlock', null); M.pinHash(d.pin).then(function (h) { M.saveCfg({ pin: h }); sessionStorage.setItem('mima-unlocked', '1'); s.close(); M.toast('PIN ativado'); }); };
 M.act['pin-off'] = function (el, e, s) { M.saveCfg({ pin: '' }); s.close(); M.toast('PIN desativado'); };
 M.act['cf-pass'] = function () {
   M.sheet({ title: 'Trocar senha', body: '<form data-f="pw-save">' + M.f.text('Nova senha', 'p1', '', 'type="password" minlength="8" autocomplete="new-password"') + M.f.text('Repita a senha', 'p2', '', 'type="password" autocomplete="new-password"') + '<button class="btn pri block">Salvar</button></form>' });
@@ -134,22 +134,34 @@ M.act['cf-backup'] = function () {
   M.sheet({ title: 'Backup', body: '<p class="muted" style="margin-top:0">' + (last ? 'Último backup: ' + esc(M.dtime(last)) : 'Você ainda não fez backup.') + '</p>' +
     '<button class="btn pri block" data-a="bk-down">' + IC.download + 'Baixar backup completo</button>' +
     '<label class="btn line block mt" style="cursor:pointer">' + IC.upload + 'Restaurar de um arquivo<input type="file" accept=".json,application/json" data-c="bk-file" hidden></label>' +
-    '<p class="hint">O arquivo inclui clientes, agenda, comandas, financeiro e configurações. Guarde no Google Drive ou envie para você mesma no WhatsApp.</p>' +
+    '<p class="hint">O arquivo inclui clientes (com anamnese), agenda, comandas, financeiro e configurações. Ele é <b>protegido por uma senha</b> que você escolhe na hora: sem ela ninguém consegue abrir — nem você, então anote. Guarde no Google Drive ou envie para você mesma no WhatsApp.</p>' +
     (db.cloud ? '' : '<hr class="sep"><button class="btn danger block" data-a="bk-wipe">' + IC.trash + 'Apagar todos os dados deste aparelho</button>') });
 };
 M.act['bk-down'] = function () {
-  var data = db.exportAll(); M.download('backup-mima-vasconcelos-' + M.today() + '.json', JSON.stringify(data), 'application/json');
-  M.ls('mima-lastbackup', new Date().toISOString()); M.toast('Backup baixado');
+  if (!M.canCrypt) return M.toast('Este navegador não consegue proteger o backup com senha. Use o Chrome ou o Safari atualizados.', true);
+  M.askPassword({ title: 'Senha do backup', text: 'Escolha uma senha para proteger o arquivo. Ela será pedida para restaurar.', confirm: true, min: 6, ok: 'Baixar backup' }).then(function (pw) {
+    if (!pw) return;
+    M.toast('Protegendo o arquivo…');
+    return M.encryptJSON(db.exportAll(), pw).then(function (env) {
+      M.download('backup-mima-vasconcelos-' + M.today() + '.json', JSON.stringify(env), 'application/json');
+      M.ls('mima-lastbackup', new Date().toISOString()); M.toast('Backup baixado');
+    });
+  }).catch(function (e) { M.toast('Não consegui gerar o backup: ' + e.message, true); });
 };
 M.changes['bk-file'] = function (el, e, s) {
-  var file = el.files && el.files[0]; if (!file) return;
+  var file = el.files && el.files[0]; el.value = ''; if (!file) return;
   var rd = new FileReader();
   rd.onload = function () {
     var json; try { json = JSON.parse(rd.result); } catch (x) { return M.toast('Arquivo inválido', true); }
-    var n = 0; Object.keys(json.data || {}).forEach(function (k) { n += (json.data[k] || []).length; });
-    M.confirm('Restaurar ' + n + ' registros do backup de ' + M.dtime(json.exportedAt) + '? Os dados atuais serão substituídos.', { ok: 'Restaurar', danger: true }).then(function (ok) {
-      if (!ok) return; try { db.importAll(json, 'replace').then(function () { M.closeSheets(); M.toast('Backup restaurado'); M.render(); }); } catch (x) { M.toast(x.message, true); }
-    });
+    if (!json || json.app !== 'mima-vasconcelos') return M.toast('Este arquivo não é um backup do app', true);
+    var open = json.enc ? M.askPassword({ title: 'Senha do backup', text: 'Digite a senha usada quando este backup foi feito.', ok: 'Abrir backup' }).then(function (pw) { return pw ? M.decryptJSON(json, pw) : null; }) : Promise.resolve(json);
+    open.then(function (data) {
+      if (!data) return;
+      var n = 0; Object.keys(data.data || {}).forEach(function (k) { n += (Array.isArray(data.data[k]) ? data.data[k] : []).length; });
+      return M.confirm('Restaurar ' + n + ' registros do backup de ' + M.dtime(data.exportedAt) + '? Os dados atuais serão substituídos.', { ok: 'Restaurar', danger: true }).then(function (ok) {
+        if (!ok) return; return db.importAll(data, 'replace').then(function () { M.closeSheets(); M.toast('Backup restaurado'); M.render(); });
+      });
+    }).catch(function (x) { M.toast(x.message, true); });
   };
   rd.readAsText(file);
 };
@@ -178,7 +190,7 @@ function loadQr() {
   return new Promise(function (res, rej) { var s = document.createElement('script'); s.src = 'js/vendor/qrcode.js'; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
 }
 M.route('pagina', {
-  title: 'Sua Página & Link',
+  title: 'Sua Página & Link', admin: true,
   render: function () {
     var c = M.cfg(), o = c.online, link = M.publicLink(), mk = M.mkey(M.today());
     var on = db.list('request'), onM = on.filter(function (a) { return M.mkey(a.createdAt || M.today()) === mk; }), novos = M.newRequests().length;

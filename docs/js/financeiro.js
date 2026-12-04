@@ -115,7 +115,7 @@ function cmdView(c) {
   return head + itemsCard + totals + payCard + (c.notes ? '<div class="card pad mt"><div class="caps gold-c">Observações</div><p>' + esc(c.notes) + '</p></div>' : '') + actions;
 }
 M.route('comanda', {
-  title: function (ctx) { var c = db.get('comanda', ctx.params[0]); return 'Comanda' + (c ? ' <small>#' + c.number + '</small>' : ''); },
+  title: function (ctx) { var c = db.get('comanda', ctx.params[0]); return 'Comanda' + (c ? ' <small>#' + esc(c.number) + '</small>' : ''); },
   back: 'comandas', menu: 'comandas', tab: 'comandas',
   actions: function (ctx) { return '<button class="ib" data-a="cm-note" aria-label="Observações">' + IC.note + '</button>'; },
   render: function (ctx) { var c = db.get('comanda', ctx.params[0]); return c ? cmdView(c) : M.empty('Ops', 'Comanda não encontrada.', '<a class="btn line" href="#/comandas">Voltar</a>'); }

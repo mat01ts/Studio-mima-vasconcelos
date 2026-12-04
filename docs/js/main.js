@@ -4,14 +4,9 @@
 (function () {
 'use strict';
 var db = M.db, esc = M.esc, IC = M.IC;
-M.VERSION = '1.2.0';
+M.VERSION = '1.3.0';
 var app = document.getElementById('app');
 
-M.hashPin = function (pin) {
-  var s = 'mima|' + pin;
-  if (window.crypto && crypto.subtle && window.TextEncoder) return crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)).then(function (b) { return Array.prototype.map.call(new Uint8Array(b), function (x) { return x.toString(16).padStart(2, '0'); }).join(''); });
-  var h = 0; for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return Promise.resolve('h' + h);
-};
 
 /* ---------------- dados iniciais ---------------- */
 var L4 = function (a, b, c, d) { return [{ name: 'Curto', price: a }, { name: 'Médio', price: b }, { name: 'Longo', price: c }, { name: 'Super longo', price: d }]; };
@@ -150,12 +145,38 @@ function welcome() {
 M.act['wl-demo'] = function () { seedBase(); seedDemo(); start(); M.toast('Dados de exemplo carregados'); };
 M.act['wl-zero'] = function () { seedBase(); start(); M.go('servicos'); M.toast('Seu catálogo já está pronto'); };
 
+var setup = null; // { ready, hasAdmin } do banco na nuvem
+function authShell(inner) { app.innerHTML = '<div class="auth">' + M.logo() + inner + '<p class="hint center mt"><a href="#agendar">Sou cliente: quero agendar</a></p></div>'; }
 function loginScreen(msg) {
-  app.innerHTML = '<div class="auth">' + M.logo() + '<form class="card" data-f="lg"><h1>Entrar</h1><p class="lead">Use o e-mail e a senha cadastrados para o salão.</p>' +
+  if (setup && !setup.hasAdmin) return signupScreen(msg);
+  authShell('<form class="card" data-f="lg"><h1>Entrar</h1><p class="lead">Use o e-mail e a senha da sua conta do salão.</p>' +
     M.f.text('E-mail', 'email', M.ls('mima-email') || '', 'type="email" autocomplete="username" required') + M.f.text('Senha', 'pw', '', 'type="password" autocomplete="current-password" required') +
-    '<p class="err" id="lg-err">' + esc(msg || '') + '</p><button class="btn pri block">Entrar</button><button type="button" class="btn ghost block mt" data-a="lg-forgot">Esqueci minha senha</button></form>' +
-    '<p class="hint center mt"><a href="#agendar">Sou cliente: quero agendar</a></p></div>';
+    '<p class="err" id="lg-err">' + esc(msg || '') + '</p><button class="btn pri block">Entrar</button><button type="button" class="btn ghost block mt" data-a="lg-forgot">Esqueci minha senha</button>' +
+    '<button type="button" class="btn line block mt" data-a="lg-signup">Primeiro acesso: criar minha conta</button></form>');
 }
+function signupScreen(msg) {
+  var first = setup && !setup.hasAdmin;
+  authShell('<form class="card" data-f="su"><h1>' + (first ? 'Bem-vinda, Mima!' : 'Criar minha conta') + '</h1><p class="lead">' +
+    (first ? 'Crie a conta da administradora do salão. Ela é a primeira e única com acesso total — depois você libera o acesso da equipe em Profissionais.' : 'Use o mesmo e-mail que a Mima cadastrou para você em Profissionais.') + '</p>' +
+    M.f.text('Seu nome', 'name', '', 'autocomplete="name" required') + M.f.text('E-mail', 'email', M.ls('mima-email') || '', 'type="email" autocomplete="username" required') +
+    M.f.text('Senha (mínimo 8 caracteres)', 'pw', '', 'type="password" autocomplete="new-password" minlength="8" required') + M.f.text('Repita a senha', 'pw2', '', 'type="password" autocomplete="new-password" required') +
+    '<p class="err" id="su-err">' + esc(msg || '') + '</p><button class="btn pri block">Criar conta</button>' +
+    (first ? '' : '<button type="button" class="btn ghost block mt" data-a="lg-back">Já tenho conta: entrar</button>') + '</form>');
+}
+M.act['lg-signup'] = function () { signupScreen(); };
+M.act['lg-back'] = function () { loginScreen(); };
+M.forms.su = function (f, d) {
+  var err = M.$('#su-err');
+  if ((d.name || '').trim().length < 2) { err.textContent = 'Digite seu nome.'; return; }
+  if ((d.pw || '').length < 8) { err.textContent = 'A senha precisa ter pelo menos 8 caracteres.'; return; }
+  if (d.pw !== d.pw2) { err.textContent = 'As senhas não conferem.'; return; }
+  var b = M.$('button.pri', f); b.disabled = true; b.textContent = 'Criando…';
+  M.ls('mima-email', d.email); M.ls('mima-signup-name', d.name.trim());
+  db.signUp(d.email, d.pw).then(function (hasSession) {
+    if (hasSession) { location.reload(); return; }
+    authShell('<div class="card"><h1>Confirme seu e-mail</h1><p class="lead">Enviamos um link para <b>' + esc(d.email) + '</b>. Abra o e-mail, toque no link e depois volte aqui para entrar.</p><button class="btn pri block" data-a="lg-back">Já confirmei: entrar</button></div>');
+  }, function (e) { b.disabled = false; b.textContent = 'Criar conta'; err.textContent = e.message; });
+};
 M.forms.lg = function (f, d) {
   var b = M.$('button.pri', f); b.disabled = true; b.textContent = 'Entrando…'; M.ls('mima-email', d.email);
   db.login(d.email, d.pw).then(function () { location.reload(); }, function (e) { b.disabled = false; b.textContent = 'Entrar'; M.$('#lg-err').textContent = e.message; });
@@ -171,16 +192,30 @@ M.forms.np = function (f, d) {
   if ((d.p1 || '').length < 8) { M.$('#np-err').textContent = 'Mínimo de 8 caracteres.'; return; } if (d.p1 !== d.p2) { M.$('#np-err').textContent = 'As senhas não conferem.'; return; }
   db.changePassword(d.p1).then(function () { history.replaceState(null, '', location.pathname + '#/agenda'); location.reload(); }, function (e) { M.$('#np-err').textContent = e.message; });
 };
-var pinBuf = '';
+var pinBuf = '', pinBusy = false;
+// bloqueio progressivo: depois de 5 erros, espera 30 s, 1 min, 2 min... (sobrevive a recarregar a página)
+function pinLock() { try { return JSON.parse(M.ls('mima-pinlock') || '{"n":0,"until":0}'); } catch (e) { return { n: 0, until: 0 }; } }
+function pinWait() { return Math.max(0, Math.ceil((pinLock().until - Date.now()) / 1000)); }
+var pinTimer = null;
 function lockScreen(err) {
-  app.innerHTML = '<div class="auth">' + M.logo() + '<div class="center"><p class="lead" style="margin:0">' + (err ? '<span class="bad-t">PIN incorreto</span>' : 'Digite seu PIN') + '</p><div class="pin">' + [0, 1, 2, 3].map(function (i) { return '<i class="' + (i < pinBuf.length ? 'on' : '') + '"></i>'; }).join('') + '</div>' +
+  var w = pinWait();
+  clearTimeout(pinTimer); if (w) pinTimer = setTimeout(function () { lockScreen(); }, Math.min(w, 1) * 1000);
+  var msg = w ? '<span class="bad-t">Muitas tentativas. Aguarde ' + w + ' s</span>' : err ? '<span class="bad-t">PIN incorreto</span>' : 'Digite seu PIN';
+  app.innerHTML = '<div class="auth">' + M.logo() + '<div class="center"><p class="lead" style="margin:0">' + msg + '</p><div class="pin">' + [0, 1, 2, 3].map(function (i) { return '<i class="' + (i < pinBuf.length ? 'on' : '') + '"></i>'; }).join('') + '</div>' +
     '<div class="keypad">' + [1, 2, 3, 4, 5, 6, 7, 8, 9, '', 0, '⌫'].map(function (k) { return k === '' ? '<span></span>' : '<button data-a="pin-k" data-k="' + k + '" aria-label="' + (k === '⌫' ? 'Apagar' : k) + '">' + k + '</button>'; }).join('') + '</div></div></div>';
 }
 M.act['pin-k'] = function (el) {
   var k = el.dataset.k; M.tap();
+  if (pinBusy || pinWait()) return lockScreen();
   if (k === '⌫') pinBuf = pinBuf.slice(0, -1); else if (pinBuf.length < 4) pinBuf += k;
   if (pinBuf.length < 4) return lockScreen();
-  M.hashPin(pinBuf).then(function (h) { var ok = h === M.cfg().pin; pinBuf = ''; if (ok) { sessionStorage.setItem('mima-unlocked', '1'); start(); } else lockScreen(true); });
+  pinBusy = true;
+  M.pinCheck(pinBuf, M.cfg().pin).then(function (ok) {
+    pinBuf = ''; pinBusy = false;
+    if (ok) { M.ls('mima-pinlock', null); sessionStorage.setItem('mima-unlocked', '1'); start(); return; }
+    var l = pinLock(); l.n++; if (l.n >= 5) l.until = Date.now() + 30000 * Math.pow(2, Math.min(l.n - 5, 6));
+    M.ls('mima-pinlock', JSON.stringify(l)); lockScreen(true);
+  }, function () { pinBuf = ''; pinBusy = false; lockScreen(true); });
 };
 M.act.logout = function () {
   M.drawer(false);
@@ -206,18 +241,27 @@ function boot() {
   if (location.hash.indexOf('#agendar') === 0) { M.startPublic(); return; }
   app.innerHTML = '<div class="auth">' + M.logo() + '</div>';
   db.init().then(function (r) {
+    if (!db.cloud) return r;
+    return db.setupStatus().then(function (st) { setup = st; return r; });
+  }).then(function (r) {
     if (r.login) { if (db.recoveryMode) return newPassScreen(); return loginScreen(); }
     if (db.recoveryMode) return newPassScreen();
-    if (db.cloud && db.me() && db.me().role === 'none') return loginScreen('Este e-mail ainda não tem acesso ao salão. Peça para a administradora cadastrar você.');
+    if (db.cloud && setup && !setup.ready) return authShell('<div class="card"><h1>Falta 1 passo</h1><p class="lead">O banco de dados na nuvem ainda não foi preparado. Rode o arquivo <b>supabase/schema.sql</b> no SQL Editor do Supabase (veja o README) e abra o app de novo.</p><button class="btn pri block" data-a="reload">Já rodei: tentar de novo</button></div>');
+    if (db.cloud && db.me() && db.me().role === 'none') {
+      if (setup && !setup.hasAdmin) return db.claimAdmin(M.ls('mima-signup-name') || '').then(function () { location.reload(); }, function (e) { loginScreen(e.message); });
+      return authShell('<div class="card"><h1>Quase lá</h1><p class="lead">Sua conta <b>' + esc(db.me().email) + '</b> foi criada, mas ainda não tem acesso ao salão. Peça para a Mima informar este e-mail no seu cadastro em <b>Profissionais</b>. Depois toque em “Tentar de novo”.</p><button class="btn pri block" data-a="reload">Tentar de novo</button><button class="btn ghost block mt" data-a="logout-now">Sair</button></div>');
+    }
     if (!db.cloud && !db.get('settings', 'main')) return welcome();
     if (!db.cloud && M.cfg().pin && !sessionStorage.getItem('mima-unlocked')) return lockScreen();
-    if (r.fresh) { app.innerHTML = '<div class="auth">' + M.logo() + '<p class="muted">Sincronizando…</p></div>'; return r.fresh.then(start, start); }
+    var migrated = function () { if (db.migrated) M.toast(db.migrated + ' registros deste aparelho foram levados para a nuvem'); };
+    if (r.fresh) { app.innerHTML = '<div class="auth">' + M.logo() + '<p class="muted">Sincronizando…</p></div>'; return r.fresh.then(start, start).then(migrated); }
     start();
   }, function (e) {
     app.innerHTML = '<div class="auth">' + M.logo() + '<div class="card"><h1>Sem conexão</h1><p class="lead">' + esc(e.message || 'Não consegui abrir o app.') + '</p><button class="btn pri block" data-a="reload">Tentar de novo</button></div></div>';
   });
 }
 M.act.reload = function () { location.reload(); };
+M.act['logout-now'] = function () { db.logout().then(function () { location.hash = ''; location.reload(); }); };
 window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); M.installPrompt = e; });
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });

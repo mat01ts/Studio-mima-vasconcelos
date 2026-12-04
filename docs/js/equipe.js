@@ -42,10 +42,30 @@ function pfForm(p) {
     '<div class="field"><label>Intervalos (almoço, pausas...)</label><div id="pf-brks">' + brks.map(brkRow).join('') + '</div><div class="btns" style="margin-top:8px"><button type="button" class="btn sm soft" data-a="pf-brkadd">' + IC.plus + 'Intervalo</button></div><p class="hint">A agenda não oferece horário nesses intervalos. Pode criar quantos precisar.</p></div>' +
     (svcs.length ? M.sec('Serviços que realiza') + '<p class="hint" style="margin-top:-4px">Nenhum marcado = faz todos.</p>' + M.f.pick('services', svcs.map(function (v) { return { v: v.id, l: v.name }; }), p.services || [], true) : '') +
     M.sec('Mais') + M.f.toggle('Aparece na página de agendamento online', 'online', p.online !== false) + M.f.toggle('Profissional ativa', 'active', p.active !== false) +
-    (db.cloud ? '<p class="hint">Para ela entrar no app com login próprio, cadastre o e-mail dela no Supabase (veja o README).</p>' : '') +
+    (db.cloud ? M.sec('Acesso ao app') + '<div id="pf-access"><p class="muted small">Carregando…</p></div>' : '') +
     (p.id ? '<button type="button" class="btn danger block mt" data-a="pf-del" data-id="' + esc(p.id) + '">' + IC.trash + 'Excluir profissional</button>' : '') + '</form>',
     foot: '<button class="btn line" data-a="sh-close">Cancelar</button><button class="btn pri" data-a="pf-save">Salvar</button>' });
   s.data.pro = p;
+  if (db.cloud) loadAccess(s, p);
+}
+// e-mail com que a profissional entra no app (tabela staff, só a administradora mexe)
+function loadAccess(s, p) {
+  db.staffList().then(function (list) {
+    var me = (db.me() || {}).email, row = p.id ? list.filter(function (x) { return x.proId === p.id; })[0] : null;
+    s.data.access = row || null;
+    var self = row && row.email === me, box = s.find('#pf-access'); if (!box) return;
+    box.innerHTML = M.f.text('E-mail de acesso', 'accEmail', row ? row.email : '', 'type="email" autocomplete="off" placeholder="email@exemplo.com"' + (self ? ' readonly' : '')) +
+      (self ? '<p class="hint">Esta é a sua conta de administradora.</p>' : M.f.toggle('Administradora (acesso total, inclusive financeiro)', 'accAdmin', !!(row && row.role === 'admin')) +
+      '<p class="hint">Depois de salvar, ela abre o app, toca em <b>Primeiro acesso: criar minha conta</b> e usa este mesmo e-mail. Para tirar o acesso, apague o e-mail.</p>');
+  }, function () { var box = s.find('#pf-access'); if (box) box.innerHTML = '<p class="hint">Não consegui carregar os acessos agora (sem internet?).</p>'; });
+}
+function saveAccess(s, pro, d) {
+  var row = s.data.access, em = String(d.accEmail || '').trim().toLowerCase(), me = (db.me() || {}).email;
+  if (s.data.access === undefined || (row && row.email === me)) return Promise.resolve();
+  var role = d.accAdmin ? 'admin' : 'profissional';
+  if (!em) return row ? db.staffRemove(row.email) : Promise.resolve();
+  if (row && row.email === em && row.role === role && row.name === pro.name) return Promise.resolve();
+  return (row && row.email !== em ? db.staffRemove(row.email) : Promise.resolve()).then(function () { return db.staffSet(em, pro.id, role, pro.name); });
 }
 document.addEventListener('change', function (e) { if (e.target.name === 'ownHours') { var s = M.sheetOf(e.target); if (s) s.find('#pf-hours').hidden = !e.target.checked; } });
 M.act['pf-new'] = function () { pfForm({}); };
@@ -57,8 +77,11 @@ M.act['pf-save'] = function (el, e, s) {
   var hours = null;
   if (d.ownHours) { hours = {}; for (var i = 0; i < 7; i++) hours[i] = d['on' + i] && d['s' + i] && d['e' + i] ? [d['s' + i], d['e' + i]] : null; }
   var breaks = M.$$('.var-row', s.find('#pf-brks')).map(function (r) { return { start: M.$('[data-bs]', r).value, end: M.$('[data-be]', r).value }; }).filter(function (b) { return b.start && b.end && b.start < b.end; });
-  db.save('pro', Object.assign({}, s.data.pro, { name: d.name, role: d.role, phone: d.phone, color: d.color || M.PRO_COLORS[0], commission: d.commission, productCommission: d.productCommission, hours: hours, breaks: breaks, breakStart: '', breakEnd: '', services: d.services || [], online: !!d.online, active: !!d.active }));
-  s.close(); M.toast('Profissional salva');
+  if (d.accEmail && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(d.accEmail).trim())) return M.toast('E-mail de acesso inválido', true);
+  var pro = db.save('pro', Object.assign({}, s.data.pro, { name: d.name, role: d.role, phone: d.phone, color: d.color || M.PRO_COLORS[0], commission: d.commission, productCommission: d.productCommission, hours: hours, breaks: breaks, breakStart: '', breakEnd: '', services: d.services || [], online: !!d.online, active: !!d.active }));
+  s.close();
+  if (!db.cloud) return M.toast('Profissional salva');
+  saveAccess(s, pro, d).then(function () { M.toast('Profissional salva'); }, function (e) { M.toast('Profissional salva, mas o acesso não foi alterado: ' + e.message, true); });
 };
 M.act['pf-del'] = function (el) {
   var p = M.pro(el.dataset.id), n = db.list('appt').filter(function (a) { return a.proId === p.id; }).length;
@@ -135,7 +158,7 @@ M.DEFAULT_TEMPLATES = [
   { key: 'pos_quimica', title: 'Cuidados pós-química', sort: 8, text: '{primeiro_nome}, seguem os cuidados para o seu tratamento durar muito mais: ✨\n\n• Aguarde 72h para lavar\n• Não prenda o cabelo nem use grampos nesse período\n• Use shampoo sem sal e sem sulfato\n• Hidrate semanalmente\n\nQualquer dúvida, me chama! 💕' }
 ];
 M.route('mensagens', {
-  title: 'Msgs Pré-definidas', fab: 'tp-new',
+  title: 'Msgs Pré-definidas', fab: 'tp-new', admin: true,
   render: function () {
     var ts = db.list('template').slice().sort(M.by('sort'));
     var tm = M.addDays(M.today(), 1);

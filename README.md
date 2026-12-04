@@ -60,26 +60,13 @@ Funciona direto no navegador e pode ser instalado na tela inicial do celular com
 
 O modo local serve para uma pessoa num aparelho só. Para Mima e Lorena usarem a mesma agenda em celulares diferentes, e para a página de agendamento online receber pedidos de verdade, ligue a nuvem. O plano gratuito do Supabase basta.
 
-1. Crie um projeto em [supabase.com](https://supabase.com).
-2. Abra **SQL Editor**, cole todo o conteúdo de [`supabase/schema.sql`](supabase/schema.sql) e clique em **Run**. O script cria:
-   - a tabela `records`, com todos os dados do app;
-   - a tabela `staff`, com quem pode entrar;
-   - as regras de segurança;
-   - a sincronização em tempo real;
-   - as funções `public_agenda`, `public_request`, `public_my` e `public_cancel`, usadas pela área da cliente.
-3. Em **Authentication → Users → Add user**, crie o login (e-mail e senha) de cada pessoa.
-4. De volta ao SQL Editor, cadastre a equipe:
+Tudo é gratuito: o plano Free do Supabase e o GitHub Pages bastam para o salão.
 
-   ```sql
-   insert into public.staff (email, pro_id, role, name) values
-     ('email-da-mima@exemplo.com',   'mima',   'admin',        'Mima Vasconcelos'),
-     ('email-da-lorena@exemplo.com', 'lorena', 'profissional', 'Lorena');
-   ```
-
-   - `admin` vê tudo.
-   - `profissional` não vê despesas nem pagamentos de comissão, nem as telas de administração.
-   - `pro_id` é o id da profissional no app: `mima` e `lorena` já vêm prontos.
-5. Em **Project Settings → API**, copie a *Project URL* e a chave *anon public* para `docs/js/config.js`:
+1. Crie uma conta e um projeto em [supabase.com](https://supabase.com) (plano **Free**; região *South America (São Paulo)*).
+2. Abra **SQL Editor → New query**, cole todo o conteúdo de [`supabase/schema.sql`](supabase/schema.sql) e clique em **Run**. Pode rodar de novo sempre que o arquivo mudar (é seguro repetir).
+3. Em **Authentication → Sign In / Providers → Email**, desligue *Confirm email* (assim a conta já entra na hora; se preferir deixar ligado, cada pessoa confirma pelo link que chega no e-mail).
+4. Em **Authentication → URL Configuration**, coloque o endereço do app no GitHub Pages em *Site URL* (faz o "Esqueci minha senha" funcionar).
+5. Em **Project Settings → API** (ou *Data API*), copie a *Project URL* e a chave *anon public* (ou *publishable*) para `docs/js/config.js` e publique:
 
    ```js
    window.MIMA_CONFIG = {
@@ -88,10 +75,10 @@ O modo local serve para uma pessoa num aparelho só. Para Mima e Lorena usarem a
    };
    ```
 
-6. Publique de novo. O app passa a pedir login. Para levar os dados que já estão no aparelho:
-   - antes de ligar a nuvem, baixe um backup em Configurações → Backup;
-   - depois de entrar como admin, restaure esse backup.
-7. Em **Authentication → URL Configuration**, coloque o endereço do GitHub Pages em *Site URL*. Isso faz o "Esqueci a senha" funcionar.
+   A chave *anon* é pública por desenho: quem protege os dados são as regras do banco. **Nunca** coloque a chave *service_role*.
+6. **Primeiro acesso (faça logo depois de publicar):** a Mima abre o app no celular dela e cria a conta. A **primeira conta criada vira administradora**; depois disso ninguém mais consegue se promover. Se ela já usava o app no modo local nesse mesmo celular, os dados (clientes, agenda, financeiro...) são levados para a nuvem automaticamente.
+7. **Equipe:** em **Profissionais**, a Mima abre a profissional (ex.: Lorena), preenche **E-mail de acesso** e salva. A Lorena abre o app, toca em **Primeiro acesso: criar minha conta** com esse e-mail e já entra — como *profissional* (não vê despesas, comissões pagas, relatórios, catálogo nem configurações do salão) ou como administradora, se a Mima marcar.
+8. **Link das clientes:** o mesmo endereço terminando em `#agendar`, pronto para copiar em **Sua Página & Link Online**. Os pedidos chegam na hora em **Pedidos de agendamento** de todos os aparelhos da equipe; quando a Mima agenda, a cliente vê "Agendado" com dia e hora na **Minha área**.
 
 ### Como funciona a sincronização
 
@@ -104,11 +91,14 @@ O modo local serve para uma pessoa num aparelho só. Para Mima e Lorena usarem a
 - A chave `anon` do Supabase **pode** ficar no `config.js`: ela é pública por natureza. A proteção vem das regras RLS do `schema.sql`. Sem login cadastrado em `staff`, ninguém lê nem grava nada.
 - A área da cliente só consegue chamar quatro funções:
   - **`public_agenda`** devolve o catálogo, os horários de funcionamento e os horários ocupados, **sem nomes de clientes**.
-  - **`public_request`** grava o pré-agendamento. Os preços são **recalculados no servidor**, não pelo que o navegador manda. Também limita os pedidos: até 3 em aberto por telefone e até 40 por hora no total.
-  - **`public_my`** devolve o status de um pedido para quem tem o código secreto dele. Esse código é gerado na hora do pedido e fica só no celular da cliente.
+  - **`public_request`** grava o pré-agendamento. Os preços são **recalculados no servidor**, não pelo que o navegador manda. Também limita os pedidos: até 5 por hora do mesmo aparelho/rede (IP), até 3 em aberto por telefone e até 40 por hora no total.
+  - **`public_my`** devolve o status de um pedido para quem tem o código secreto dele. Esse código é gerado na hora do pedido, fica só no celular da cliente e não vai no arquivo "Salvar na agenda" (.ics). O celular da cliente guarda só o necessário para acompanhar o status (sem telefone nem observações) e esquece pedidos com mais de 120 dias.
   - **`public_cancel`** deixa a cliente cancelar o próprio pedido enquanto ele não foi agendado.
 - **Nunca** coloque a chave `service_role` no app.
-- O PIN de bloqueio (Configurações) protege o app aberto no aparelho e é guardado como hash SHA-256.
+- Papéis: a **administradora** faz tudo; a **profissional** grava só o dia a dia (clientes, agenda, comandas, cobranças, estoque, pedidos) e o próprio cadastro. Configurações, catálogo, pacotes, mensagens, despesas e comissões pagas são só da administradora — a regra está no banco (RLS), não só na tela.
+- Acesso da equipe: só a administradora dá ou tira acesso (funções `mima_staff_set`/`mima_staff_remove`). Quem cria conta sem estar na equipe não vê nada.
+- O PIN de bloqueio (modo local) é guardado com PBKDF2-SHA256 (210 mil iterações) e sal aleatório, e o app trava por tempo crescente depois de 5 tentativas erradas. PINs antigos são convertidos sozinhos no próximo desbloqueio.
+- O **backup** é cifrado com AES-GCM e uma senha escolhida na hora (PBKDF2, 250 mil iterações) e não inclui o PIN. Backups antigos, sem senha, continuam podendo ser restaurados.
 - O app usa Content-Security-Policy: só carrega scripts próprios e só conecta ao Supabase.
 
 ## Estrutura

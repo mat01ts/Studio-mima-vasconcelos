@@ -74,7 +74,13 @@ function lastDay() { return M.addDays(M.today(), Math.min(180, +P.online.maxDays
 
 /* "Minha área": pedidos feitos neste aparelho */
 function myList() { try { return JSON.parse(M.ls('mima-pedidos') || '[]'); } catch (e) { return []; } }
-function setMyList(l) { M.ls('mima-pedidos', JSON.stringify(l.slice(0, 30))); }
+// guarda só o necessário para acompanhar o status, e esquece pedidos com mais de 120 dias
+function setMyList(l) {
+  var lim = Date.now() - 120 * 864e5;
+  M.ls('mima-pedidos', JSON.stringify(l.filter(function (x) { return !x.createdAt || Date.parse(x.createdAt) > lim; }).slice(0, 30).map(function (x) {
+    var o = Object.assign({}, x); delete o.notes; delete o.phone; return o;
+  })));
+}
 function code(r) { return String(r.token || r.id || '').replace(/[^a-z0-9]/gi, '').slice(-5).toUpperCase(); }
 
 /* ---------------- pedaços de tela ---------------- */
@@ -291,7 +297,7 @@ function reqCard(r, compact) {
 }
 function ics(r) {
   var a = r.appt, dt = a.date.replace(/-/g, ''), s = P.salon || {};
-  return 'data:text/calendar;charset=utf-8,' + encodeURIComponent(['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Mima Vasconcelos//PT', 'BEGIN:VEVENT', 'UID:' + (r.token || r.id) + '@mima', 'DTSTAMP:' + new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z', 'DTSTART:' + dt + 'T' + a.start.replace(':', '') + '00', 'DTEND:' + dt + 'T' + (a.end || a.start).replace(':', '') + '00', 'SUMMARY:' + (s.name || 'Salão') + ' - ' + r.items.map(function (i) { return i.name; }).join(' + '), 'LOCATION:' + (s.address || ''), 'END:VEVENT', 'END:VCALENDAR'].join('\r\n'));
+  return 'data:text/calendar;charset=utf-8,' + encodeURIComponent(['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Mima Vasconcelos//PT', 'BEGIN:VEVENT', 'UID:' + (r.id || code(r)) + '@mima', 'DTSTAMP:' + new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z', 'DTSTART:' + dt + 'T' + a.start.replace(':', '') + '00', 'DTEND:' + dt + 'T' + (a.end || a.start).replace(':', '') + '00', 'SUMMARY:' + (s.name || 'Salão') + ' - ' + r.items.map(function (i) { return i.name; }).join(' + '), 'LOCATION:' + (s.address || ''), 'END:VEVENT', 'END:VCALENDAR'].join('\r\n'));
 }
 function localStatus(list) {
   return list.map(function (x) {

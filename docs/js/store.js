@@ -190,6 +190,26 @@
     });
   }
 
+  // Primeiro acesso na nuvem: se o banco está vazio e este aparelho tem dados do
+  // modo local, a administradora leva tudo para a nuvem automaticamente.
+  function migrateLocal() {
+    if (!me || me.role !== 'admin' || data.settings.length) return;
+    return makeIdb('mima-local').all().then(function (rows) {
+      rows = (rows || []).filter(function (r) { return idx[r.kind] && r.data && r.data.id; });
+      if (!rows.length) return;
+      var ops = rows.map(function (r) { return { op: 'put', kind: r.kind, id: r.data.id, data: r.data }; });
+      ops.forEach(function (o) { memPut(o.kind, o.data); });
+      DB.migrated = ops.length;
+      return persist(ops);
+    }).catch(function () {});
+  }
+  function rpc(name, args) {
+    return loadSupabase().then(function () { return client().rpc(name, args || {}); }).then(function (r) {
+      if (r.error) throw new Error(r.error.message || 'Erro no servidor');
+      return r.data;
+    });
+  }
+
   /* ---------------- API pública ---------------- */
   var DB = {
     cloud: CLOUD,
@@ -210,7 +230,7 @@
         if (!u) return { login: true };
         return cache.all().then(function (rows) {
           loadInto(rows);
-          var fresh = fetchRemote().then(function () { subscribe(); flush(); emit('*'); }, function () { syncState.online = false; emit('_sync'); });
+          var fresh = fetchRemote().then(migrateLocal).then(function () { subscribe(); flush(); emit('*'); }, function () { syncState.online = false; emit('_sync'); });
           return { ok: true, fresh: rows.length ? null : fresh };
         });
       }, function (e) {
@@ -253,13 +273,18 @@
     exportAll: function () {
       var out = { app: 'mima-vasconcelos', version: 1, exportedAt: nowIso(), data: {} };
       KINDS.forEach(function (k) { out.data[k] = data[k]; });
+      out.data.settings = data.settings.map(function (x) { var o = Object.assign({}, x); delete o.pin; delete o.pinSalt; return o; });
       return out;
     },
     importAll: function (json, mode) {
       if (!json || json.app !== 'mima-vasconcelos' || !json.data) throw new Error('Arquivo de backup inválido.');
-      var ops = [];
-      if (mode === 'replace') KINDS.forEach(function (k) { data[k].forEach(function (o) { if (!(json.data[k] || []).some(function (n) { return n.id === o.id; })) ops.push({ op: 'del', kind: k, id: o.id }); }); });
-      KINDS.forEach(function (k) { (json.data[k] || []).forEach(function (o) { if (o && o.id) ops.push({ op: 'put', kind: k, id: o.id, data: o }); }); });
+      var ops = [], arr = function (k) { return Array.isArray(json.data[k]) ? json.data[k] : []; };
+      if (mode === 'replace') KINDS.forEach(function (k) { data[k].forEach(function (o) { if (!arr(k).some(function (n) { return n && n.id === o.id; })) ops.push({ op: 'del', kind: k, id: o.id }); }); });
+      KINDS.forEach(function (k) { arr(k).forEach(function (o) {
+        if (!o || typeof o !== 'object' || typeof o.id !== 'string' || !o.id) return;
+        if (k === 'settings' && idx.settings.get(o.id)) { var cur = idx.settings.get(o.id); o = Object.assign({}, o, { pin: cur.pin || '', pinSalt: cur.pinSalt || '' }); }
+        ops.push({ op: 'put', kind: k, id: o.id, data: o });
+      }); });
       ops.forEach(function (o) { if (o.op === 'put') memPut(o.kind, o.data); else memDel(o.kind, o.id); });
       return persist(ops).then(function () { emit('*'); return ops.length; });
     },
@@ -283,6 +308,22 @@
       return sb.auth.updateUser({ password: pw }).then(function (r) { if (r.error) throw new Error(/weak|short|least/i.test(r.error.message) ? 'Senha fraca: use pelo menos 8 caracteres.' : /different|same/i.test(r.error.message) ? 'Use uma senha diferente da atual.' : 'Não consegui trocar a senha.'); });
     },
     recoveryMode: /type=recovery/.test(location.hash),
+    signUp: function (email, pw) {
+      return sb.auth.signUp({ email: String(email).trim().toLowerCase(), password: pw, options: { emailRedirectTo: location.origin + location.pathname } }).then(function (r) {
+        if (r.error) {
+          var m = r.error.message || '';
+          throw new Error(/registered|exists/i.test(m) ? 'Este e-mail já tem conta. Use “Entrar”.' : /password|weak|short|least/i.test(m) ? 'Senha fraca: use pelo menos 8 caracteres.' : /rate|limit|seconds/i.test(m) ? 'Muitas tentativas. Espere 1 minuto e tente de novo.' : 'Não consegui criar a conta agora.');
+        }
+        if (r.data && r.data.user && r.data.user.identities && !r.data.user.identities.length) throw new Error('Este e-mail já tem conta. Use “Entrar”.');
+        return !!(r.data && r.data.session);
+      });
+    },
+    // sem a função no banco = schema.sql ainda não foi rodado; outros erros (internet) não bloqueiam
+    setupStatus: function () { return rpc('mima_setup_status').catch(function (e) { return { ready: !/could not find|PGRST202|does not exist|schema cache/i.test(e.message), hasAdmin: true }; }); },
+    claimAdmin: function (name) { return rpc('mima_claim_admin', { p_name: name || '' }).then(function (ok) { return ok ? loadMe() : null; }); },
+    staffList: function () { return rpc('mima_staff_list').then(function (l) { return l || []; }); },
+    staffSet: function (email, proId, role, name) { return rpc('mima_staff_set', { p_email: email, p_pro_id: proId, p_role: role, p_name: name || '' }); },
+    staffRemove: function (email) { return rpc('mima_staff_remove', { p_email: email }); },
 
     /* ---- página pública (sem login) ---- */
     publicLoad: function () {
@@ -306,5 +347,13 @@
   window.addEventListener('online', function () { syncState.online = true; flush(); emit('_sync'); });
   window.addEventListener('offline', function () { syncState.online = false; emit('_sync'); });
   setInterval(function () { if (outbox.length && navigator.onLine) flush(); }, 20000);
+  // reserva do tempo real: ao voltar para o app (ou a cada 2 min aberto), busca as novidades
+  var lastPull = Date.now();
+  function pull() {
+    if (!CLOUD || !sb || !me || document.hidden || !navigator.onLine || outbox.length || Date.now() - lastPull < 60000) return;
+    lastPull = Date.now(); fetchRemote().then(function () { emit('*'); }, function () {});
+  }
+  document.addEventListener('visibilitychange', pull);
+  setInterval(pull, 120000);
   window.MIMA_DB = DB;
 })();

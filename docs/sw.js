@@ -1,8 +1,8 @@
 /* Service worker: o app abre mesmo sem internet. */
-var CACHE = 'mima-1.2.0';
-var ASSETS = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css?v=1.2.0',
-  'js/config.js?v=1.2.0', 'js/store.js?v=1.2.0', 'js/core.js?v=1.2.0', 'js/agenda.js?v=1.2.0', 'js/clientes.js?v=1.2.0', 'js/financeiro.js?v=1.2.0',
-  'js/catalogo.js?v=1.2.0', 'js/equipe.js?v=1.2.0', 'js/relatorios.js?v=1.2.0', 'js/ajustes.js?v=1.2.0', 'js/pedidos.js?v=1.2.0', 'js/publico.js?v=1.2.0', 'js/main.js?v=1.2.0',
+var CACHE = 'mima-1.3.0';
+var ASSETS = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css?v=1.3.0',
+  'js/config.js?v=1.3.0', 'js/store.js?v=1.3.0', 'js/core.js?v=1.3.0', 'js/agenda.js?v=1.3.0', 'js/clientes.js?v=1.3.0', 'js/financeiro.js?v=1.3.0',
+  'js/catalogo.js?v=1.3.0', 'js/equipe.js?v=1.3.0', 'js/relatorios.js?v=1.3.0', 'js/ajustes.js?v=1.3.0', 'js/pedidos.js?v=1.3.0', 'js/publico.js?v=1.3.0', 'js/main.js?v=1.3.0',
   'fonts/Montserrat.woff2', 'fonts/MrsSaintDelafield.woff2', 'img/icon-192.png', 'img/favicon-64.png'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(ASSETS); }).then(function () { return self.skipWaiting(); }));
